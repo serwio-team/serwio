@@ -1,9 +1,10 @@
-import { ChevronDown, Loader2 } from 'lucide-react';
+import { CalendarDays, ChevronDown, Loader2 } from 'lucide-react';
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { ApiError, errorMessage } from '../api';
-import { availabilityRequest, editableWeek, hasAvailability, validateAvailability, WEEKDAYS } from '../availability';
+import { availabilityRequest, DEFAULT_AVAILABILITY_INTERVAL, editableWeek, hasAvailability, validateAvailability, WEEKDAYS } from '../availability';
 import { useAvailability, useSaveAvailability } from '../queries';
-import type { AvailabilityDay, AvailabilityResponse, LocationListItemResponse } from '../types';
+import type { AvailabilityDay, AvailabilityInterval, AvailabilityResponse, LocationListItemResponse } from '../types';
+import { AvailabilityBulkEditor } from './AvailabilityBulkEditor';
 import { AvailabilityIntervals } from './AvailabilityIntervals';
 import { ErrorState } from './DataState';
 import { Modal } from './Modal';
@@ -53,8 +54,12 @@ function AvailabilityForm({ initial, save, onClose, onReady }: {
   const [errors, setErrors] = useState<Record<string, string[]>>({});
   const [saved, setSaved] = useState(false);
   const [expandedDays, setExpandedDays] = useState(new Set<number>());
+  const [bulkIntervals, setBulkIntervals] = useState<AvailabilityInterval[] | null>(null);
   const form = useRef<HTMLFormElement>(null);
+  const bulkToggle = useRef<HTMLButtonElement>(null);
+  const saveButton = useRef<HTMLButtonElement>(null);
   const dayPanelId = useId();
+  const bulkPanelId = `${dayPanelId}-bulk`;
   const hasHours = hasAvailability(days);
   const saveLabel = onReady && hasHours ? 'Zapisz i wróć do zlecenia' : 'Zapisz dostępność';
 
@@ -89,9 +94,27 @@ function AvailabilityForm({ initial, save, onClose, onReady }: {
     save.reset();
   }
 
+  function cancelBulkEdit() {
+    setBulkIntervals(null);
+    bulkToggle.current?.focus();
+  }
+
+  function applyBulkEdit(selectedDays: number[], intervals: AvailabilityInterval[]) {
+    const updated = days.map((day) => selectedDays.includes(day.dayOfWeek)
+      ? { ...day, intervals: intervals.map((interval) => ({ ...interval })) }
+      : day);
+    const validation = validateAvailability(updated);
+    setDays(updated);
+    setSaved(false);
+    save.reset();
+    setBulkIntervals(null);
+    showErrors(validation);
+    if (Object.keys(validation).length === 0) requestAnimationFrame(() => saveButton.current?.focus());
+  }
+
   function submit(event: FormEvent) {
     event.preventDefault();
-    if (save.isPending) return;
+    if (save.isPending || bulkIntervals) return;
     setSaved(false);
     const validation = validateAvailability(days);
     if (Object.keys(validation).length) {
@@ -143,6 +166,16 @@ function AvailabilityForm({ initial, save, onClose, onReady }: {
         )}
         <fieldset className="availability-fields" disabled={save.isPending}>
           <legend className="sr-only">Tygodniowy harmonogram</legend>
+          <button ref={bulkToggle} type="button" className="btn btn-secondary btn-sm availability-bulk-toggle"
+            aria-expanded={bulkIntervals !== null} aria-controls={bulkIntervals ? bulkPanelId : undefined}
+            onClick={() => {
+              if (bulkIntervals) cancelBulkEdit();
+              else setBulkIntervals([{ ...DEFAULT_AVAILABILITY_INTERVAL }]);
+            }}>
+            <CalendarDays size={16} aria-hidden /> Ustaw godziny dla wielu dni
+          </button>
+          {bulkIntervals && <AvailabilityBulkEditor id={bulkPanelId} days={days} initialIntervals={bulkIntervals}
+            onApply={applyBulkEdit} onCancel={cancelBulkEdit} />}
           {days.map((day, dayIndex) => {
             const dayName = WEEKDAYS[dayIndex];
             const expanded = expandedDays.has(dayIndex);
@@ -169,7 +202,8 @@ function AvailabilityForm({ initial, save, onClose, onReady }: {
                 <div id={panelId} className="availability-day-panel" hidden={!expanded}>
                   {dayErrors.map(([field, messages]) => <p className="field-error" key={field}>{messages.join(' ')}</p>)}
                   {expanded && <AvailabilityIntervals intervals={day.intervals} label={dayName} path={path} errors={errors}
-                    onChange={(intervals) => change(dayIndex, (current) => ({ ...current, intervals }))} />}
+                    onChange={(intervals) => change(dayIndex, (current) => ({ ...current, intervals }))}
+                    onCopy={!bulkIntervals && day.intervals.length > 0 ? () => setBulkIntervals(day.intervals) : undefined} />}
                 </div>
               </section>
             );
@@ -188,7 +222,7 @@ function AvailabilityForm({ initial, save, onClose, onReady }: {
       </div>
       <footer className="modal-footer availability-footer">
         <button type="button" className="btn btn-secondary" onClick={onClose} disabled={save.isPending}>Zamknij</button>
-        <button type="submit" className="btn btn-primary" disabled={save.isPending}>
+        <button ref={saveButton} type="submit" className="btn btn-primary" disabled={save.isPending || bulkIntervals !== null}>
           {save.isPending && <Loader2 size={14} className="spin" aria-hidden />}
           {save.isPending ? 'Zapisywanie…' : saveLabel}
         </button>

@@ -356,6 +356,25 @@ tr:hover .row-actions, .row-actions:focus-within { opacity: 1; }
 .availability-time-part { position: relative; min-width: 0; }
 .availability-time-part svg { position: absolute; top: 50%; right: 3px; transform: translateY(-50%); pointer-events: none; }
 .field .availability-time select { appearance: none; min-width: 0; padding-inline: 4px 13px; font-variant-numeric: tabular-nums; }
+.availability-interval-actions, .availability-bulk-presets, .availability-bulk-actions {
+  display: flex; flex-wrap: wrap; gap: 6px;
+}
+.availability-bulk-toggle { margin-bottom: 8px; }
+.availability-bulk {
+  display: grid; gap: 8px; min-width: 0; padding: 10px; margin-bottom: 8px;
+  border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-2);
+}
+.availability-bulk h3 { font-size: 13px; }
+.availability-bulk-days { display: flex; flex-wrap: wrap; gap: 5px; padding: 0; border: 0; min-width: 0; }
+.availability-bulk-day {
+  display: inline-flex; align-items: center; gap: 4px; padding: 3px 5px;
+  border: 1px solid var(--border); border-radius: 6px; font-size: 12px; cursor: pointer;
+}
+.availability-bulk-day:has(input:checked), .availability-bulk-presets [aria-pressed='true'] {
+  background: var(--accent-soft); border-color: var(--accent); color: var(--accent);
+}
+.availability-bulk-day input { margin: 0; accent-color: var(--accent); }
+.availability-bulk-actions { justify-content: flex-end; }
 .availability-clear { margin-top: 10px; }
 .availability-footer { position: sticky; bottom: 0; z-index: 1; flex-wrap: wrap; }
 .confirm-body { display: flex; gap: 12px; align-items: flex-start; padding-bottom: 18px; }

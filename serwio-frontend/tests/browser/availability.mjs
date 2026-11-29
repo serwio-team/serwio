@@ -186,6 +186,65 @@ try {
   await page.unroute('**/api/locations/*/availability');
   await page.reload();
   await visible(open);
+  await open.click();
+  await add('Sobota');
+  await setTime('Sobota', 1, 'od', '10:30');
+  await setTime('Sobota', 1, 'do', '12:00');
+  const bulkTrigger = dialog.getByRole('button', { name: 'Ustaw godziny dla wielu dni', exact: true });
+  await bulkTrigger.click();
+  const bulk = dialog.getByRole('region', { name: 'Te same godziny w wielu dniach' });
+  const workdays = bulk.getByRole('button', { name: 'Pon.–pt.', exact: true });
+  const allDays = bulk.getByRole('button', { name: 'Cały tydzień', exact: true });
+  assert.equal(await workdays.getAttribute('aria-pressed'), 'true');
+  assert.equal(await bulk.getByRole('checkbox', { name: 'Sobota' }).isChecked(), false);
+  assert.equal(await save.isDisabled(), true);
+  await setTime('Wiele dni', 1, 'od', '09:07');
+  await setTime('Wiele dni', 1, 'do', '09:07');
+  await bulk.getByRole('button', { name: 'Zastosuj (5 dni)', exact: true }).click();
+  await visible(bulk.getByRole('alert'));
+  assert.equal(await timePart('Wiele dni', 1, 'do').getAttribute('aria-invalid'), 'true');
+  await setTime('Wiele dni', 1, 'do', '12:00');
+  await bulk.getByRole('button', { name: 'Dodaj przedział: Wiele dni', exact: true }).click();
+  await setTime('Wiele dni', 2, 'od', '13:00');
+  await setTime('Wiele dni', 2, 'do', '16:15');
+  await page.setViewportSize({ width: 320, height: 740 });
+  assert.ok(await dialog.evaluate(e => e.scrollWidth <= e.clientWidth));
+  if (process.env.BULK_SCREENSHOT_PATH) await page.screenshot({ path: process.env.BULK_SCREENSHOT_PATH });
+  await bulk.getByRole('button', { name: 'Zastosuj (5 dni)', exact: true }).click();
+  await visible(save);
+  assert.equal(await save.isEnabled(), true);
+  await save.click();
+  await visible(dialog.getByRole('status'));
+  const weekdayIntervals = [{ from: '09:07', to: '12:00' }, { from: '13:00', to: '16:15' }];
+  const savedWeekdays = await (await context.request.get(`/api/locations/${id}/availability`)).json();
+  assert.deepEqual(savedWeekdays.days, [
+    ...[1, 2, 3, 4, 5].map(dayOfWeek => ({ dayOfWeek, intervals: weekdayIntervals })),
+    { dayOfWeek: 6, intervals: [{ from: '10:30', to: '12:00' }] },
+  ]);
+
+  await openDay('Środa');
+  await dialog.locator('.availability-day').filter({ has: page.getByRole('button', { name: 'Środa', exact: true }) })
+    .getByRole('button', { name: 'Powiel godziny', exact: true }).click();
+  assert.equal(await getTime('Wiele dni', 1, 'od'), '09:07');
+  assert.equal(await getTime('Wiele dni', 2, 'do'), '16:15');
+  await allDays.click();
+  assert.equal(await bulk.getByRole('checkbox', { name: 'Niedziela' }).isChecked(), true);
+  await bulk.getByRole('checkbox', { name: 'Piątek' }).uncheck();
+  await bulk.getByRole('checkbox', { name: 'Piątek' }).check();
+  await bulk.getByRole('button', { name: 'Zastosuj (7 dni)', exact: true }).click();
+  await save.click();
+  await visible(dialog.getByRole('status'));
+  const savedWholeWeek = await (await context.request.get(`/api/locations/${id}/availability`)).json();
+  assert.deepEqual(savedWholeWeek.days, [1, 2, 3, 4, 5, 6, 7].map(dayOfWeek => ({ dayOfWeek, intervals: weekdayIntervals })));
+  await clearWeek.click();
+  await save.click();
+  await visible(dialog.getByRole('status'));
+  await page.keyboard.press('Escape');
+  await dialog.waitFor({ state: 'hidden' });
+  ok('batch weekdays preserve weekends, invalid batch stays open, day copy applies multiple windows to all seven days');
+
+  await page.reload();
+  await visible(open);
   let releaseGet;
   const getGate = new Promise(resolve => { releaseGet = resolve; });
   await page.route('**/api/locations/*/availability', async route => {

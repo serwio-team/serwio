@@ -1,6 +1,6 @@
 # Dostępność lokalizacji
 
-Właściciel otwiera tygodniowy edytor z listy lokalizacji lub przez „Ustaw godziny” w formularzu zlecenia. Podgląd pokazuje godziny każdego dnia, a po rozwinięciu dnia można edytować jego przedziały. Zapis zastępuje cały tydzień, a formularz i cache otrzymują odpowiedź serwera. Wyczyszczenie tygodnia wysyła `days: []`. Błędy pól z API są mapowane z indeksów wysłanych dni na dni formularza. Edytor otwiera dni zawierające błędy i wskazuje wymagające poprawy pola.
+Właściciel otwiera tygodniowy edytor z listy lokalizacji lub przez „Ustaw godziny” w formularzu zlecenia. Podgląd pokazuje godziny każdego dnia, a po rozwinięciu dnia można edytować jego przedziały. „Ustaw godziny dla wielu dni” pozwala podać przedziały raz i zastosować je od poniedziałku do piątku, w całym tygodniu lub tylko w zaznaczonych dniach. „Powiel godziny” otwiera tę samą akcję z przedziałami wybranego dnia. Zapis zastępuje cały tydzień, a formularz i cache otrzymują odpowiedź serwera. Wyczyszczenie tygodnia wysyła `days: []`. Błędy pól z API są mapowane z indeksów wysłanych dni na dni formularza. Edytor otwiera dni zawierające błędy i wskazuje wymagające poprawy pola.
 
 Utworzenie zlecenia wymaga przynajmniej jednego zapisanego przedziału w lokalizacji urządzenia. Przy pustym tygodniu `POST /api/service-orders` zwraca `409` z kodem `LOCATION_AVAILABILITY_REQUIRED`. Zapis godzin z formularza zlecenia przywraca jego szkic.
 
@@ -17,7 +17,7 @@ npm.cmd test
 npm.cmd run build
 ```
 
-10 testów Node obejmuje reguły harmonogramu, fixture'y, round trip, serializację bez `endsAtMidnight`, GET/PUT, CSRF oraz błędy 400/401/403/404 i sieci. Testy klienta API używają podmienionego `fetch`; nie są testami rzeczywistego backendu. Nie dodano zależności.
+Testy Node obejmują reguły harmonogramu, proponowane godziny, fixture'y, round trip, serializację bez `endsAtMidnight`, GET/PUT, CSRF oraz błędy 400/401/403/404 i sieci. Testy klienta API używają podmienionego `fetch`.
 
 ## Test przeglądarkowy z backendem
 
@@ -31,7 +31,7 @@ $env:SEED_PASSWORD = 'haslo-izolowanego-backendu'
 node tests/browser/availability.mjs
 ```
 
-Opcjonalne zmienne: `CHROME_PATH`, `SERWIO_TEST_URL` (domyślnie `http://127.0.0.1:5173`), `SCREENSHOT_PATH`.
+Opcjonalne zmienne: `CHROME_PATH`, `SERWIO_TEST_URL` (domyślnie `http://127.0.0.1:5173`), `SCREENSHOT_PATH`, `BULK_SCREENSHOT_PATH`.
 
 Wykonano i uzyskano wynik pozytywny:
 

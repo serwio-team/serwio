@@ -48,12 +48,13 @@ function TimeSelect({ label, accessibleLabel, name, value, allowEndOfDay, errors
   );
 }
 
-export function AvailabilityIntervals({ intervals, label, path, errors, onChange }: {
+export function AvailabilityIntervals({ intervals, label, path, errors, onChange, onCopy }: {
   intervals: AvailabilityInterval[];
   label: string;
   path: string;
   errors: Record<string, string[]>;
   onChange: (intervals: AvailabilityInterval[]) => void;
+  onCopy?: () => void;
 }) {
   const fields = useRef<HTMLDivElement>(null);
 
@@ -83,10 +84,13 @@ export function AvailabilityIntervals({ intervals, label, path, errors, onChange
           </button>
         </div>
       ))}
-      <button type="button" className="btn btn-secondary btn-sm" disabled={intervals.length >= 100}
-        aria-label={`Dodaj przedział: ${label}`} onClick={addInterval}>
-        <Plus size={14} aria-hidden /> Dodaj przedział
-      </button>
+      <div className="availability-interval-actions">
+        <button type="button" className="btn btn-secondary btn-sm" disabled={intervals.length >= 100}
+          aria-label={`Dodaj przedział: ${label}`} onClick={addInterval}>
+          <Plus size={14} aria-hidden /> Dodaj przedział
+        </button>
+        {onCopy && <button type="button" className="btn btn-secondary btn-sm" onClick={onCopy}>Powiel godziny</button>}
+      </div>
       {intervals.length >= 100 && <p className="field-hint">Osiągnięto limit 100 przedziałów.</p>}
     </div>
   );

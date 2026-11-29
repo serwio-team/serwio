@@ -97,11 +97,15 @@ class ServiceOrderFlowTest {
                 "timezone", WARSAW.getId())).path("id").asText();
         var plannedStart = LocalDate.now(WARSAW).plusDays(2).atTime(9, 0).atZone(WARSAW).toOffsetDateTime();
         var revisitStart = plannedStart.plusDays(1);
-        owner.put("/api/locations/" + locationId + "/availability", 200, Map.of("days", List.of(
-                availabilityDay(plannedStart), availabilityDay(revisitStart))));
         var objectId = owner.post("/api/service-objects", 201, Map.of("locationId", locationId, "name", "Klimatyzator",
                 "type", "AC", "serialNumber", suffix)).path("id").asText();
         assertThat(owner.get("/api/service-objects/" + objectId).path("locationId").asText()).isEqualTo(locationId);
+        var orderRequest = Map.of("serviceObjectId", objectId, "orderType", orderType, "description", "Urządzenie nie chłodzi.");
+        assertThat(owner.post("/api/service-orders", 409, orderRequest).path("code").asText())
+                .isEqualTo("LOCATION_AVAILABILITY_REQUIRED");
+        assertThat(owner.get("/api/service-orders")).isEmpty();
+        owner.put("/api/locations/" + locationId + "/availability", 200, Map.of("days", List.of(
+                availabilityDay(plannedStart), availabilityDay(revisitStart))));
 
         var company = new Api();
         company.login("company@example.com", COMPANY_PASSWORD);
@@ -118,8 +122,7 @@ class ServiceOrderFlowTest {
         technician.login(technicianEmail, TECHNICIAN_PASSWORD);
         assertThat(technician.get("/api/users/me").path("passwordChangeRequired").asBoolean()).isFalse();
 
-        var order = owner.post("/api/service-orders", 201, Map.of("serviceObjectId", objectId, "orderType", orderType,
-                "description", "Urządzenie nie chłodzi."));
+        var order = owner.post("/api/service-orders", 201, orderRequest);
         var orderId = order.path("id").asText();
         var orderPath = "/api/service-orders/" + orderId;
         assertThat(order.path("currentStatus").asText()).isEqualTo("NEW");

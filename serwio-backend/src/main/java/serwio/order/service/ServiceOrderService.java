@@ -16,7 +16,10 @@ import org.springframework.web.server.ResponseStatusException;
 import serwio.account.repository.UserAccountRepository;
 import serwio.asset.repository.ServiceObjectRepository;
 import serwio.company.repository.ServiceCompanyRepository;
+import serwio.exception.ConflictException;
 import serwio.exception.ResourceNotFoundException;
+import serwio.location.repository.LocationAvailabilityRepository;
+import serwio.location.repository.LocationRepository;
 import serwio.order.dto.*;
 import serwio.order.model.*;
 import serwio.order.repository.OrderStatusHistoryRepository;
@@ -32,6 +35,8 @@ public class ServiceOrderService {
     private final OrderStatusHistoryRepository history;
     private final ServiceObjectRepository objects;
     private final ServiceCompanyRepository companies;
+    private final LocationRepository locations;
+    private final LocationAvailabilityRepository availability;
     private final ServiceReportRepository reports;
     private final UserAccountRepository accounts;
     private final CurrentUser currentUser;
@@ -47,6 +52,14 @@ public class ServiceOrderService {
         if (availableCompanies.size() != 1) {
             org.slf4j.LoggerFactory.getLogger(ServiceOrderService.class).error("Tworzenie zlecenia wymaga dokładnie jednej firmy serwisowej.");
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Firma serwisowa nie jest poprawnie skonfigurowana.");
+        }
+        var locationId = object.getLocation().getId();
+        // Serialize the check with changes to this location's availability.
+        locations.findForUpdateById(locationId)
+                .orElseThrow(() -> new ResourceNotFoundException("Nie znaleziono lokalizacji: " + locationId));
+        if (!availability.existsByLocationId(locationId)) {
+            throw new ConflictException("LOCATION_AVAILABILITY_REQUIRED",
+                    "Ustaw godziny dostępności tej lokalizacji, aby utworzyć zlecenie.");
         }
         var now = OffsetDateTime.now(ZoneOffset.UTC);
         var order = new ServiceOrder();

@@ -1,11 +1,11 @@
-import { ChevronDown, Loader2, Plus, Trash2 } from 'lucide-react';
+import { ChevronDown, Loader2 } from 'lucide-react';
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { ApiError, errorMessage } from '../api';
 import { availabilityRequest, editableWeek, hasAvailability, validateAvailability, WEEKDAYS } from '../availability';
 import { useAvailability, useSaveAvailability } from '../queries';
 import type { AvailabilityDay, AvailabilityResponse, LocationListItemResponse } from '../types';
+import { AvailabilityIntervals } from './AvailabilityIntervals';
 import { ErrorState } from './DataState';
-import { Field } from './Field';
 import { Modal } from './Modal';
 
 function availabilityError(error: unknown) {
@@ -89,12 +89,6 @@ function AvailabilityForm({ initial, save, onClose, onReady }: {
     save.reset();
   }
 
-  function addInterval(dayIndex: number, intervalIndex: number) {
-    change(dayIndex, (day) => ({ ...day, intervals: [...day.intervals, { from: '', to: '' }] }));
-    const fieldName = `days[${dayIndex}].intervals[${intervalIndex}].from`;
-    requestAnimationFrame(() => form.current?.querySelector<HTMLInputElement>(`[name="${fieldName}"]`)?.focus());
-  }
-
   function submit(event: FormEvent) {
     event.preventDefault();
     if (save.isPending) return;
@@ -174,30 +168,8 @@ function AvailabilityForm({ initial, save, onClose, onReady }: {
                 </h3>
                 <div id={panelId} className="availability-day-panel" hidden={!expanded}>
                   {dayErrors.map(([field, messages]) => <p className="field-error" key={field}>{messages.join(' ')}</p>)}
-                  {day.intervals.map((interval, index) => (
-                    <div className="availability-interval" key={index}>
-                      {(['from', 'to'] as const).map((endpoint) => (
-                        <Field key={endpoint} label={endpoint === 'from' ? 'Od' : 'Do'}
-                          aria-label={`${dayName}, przedział ${index + 1}, ${endpoint === 'from' ? 'od' : 'do'}`}
-                          name={`${path}.intervals[${index}].${endpoint}`} value={interval[endpoint]}
-                          onChange={(value) => change(dayIndex, (current) => ({ ...current,
-                            intervals: current.intervals.map((item, i) => i === index ? { ...item, [endpoint]: value } : item),
-                          }))} errors={errors[`${path}.intervals[${index}].${endpoint}`]}
-                          required placeholder={endpoint === 'from' ? '08:00' : '16:00'} />
-                      ))}
-                      <button type="button" className="btn-icon btn-icon-danger" aria-label={`Usuń przedział ${index + 1}: ${dayName}`}
-                        onClick={() => change(dayIndex, (current) => ({ ...current,
-                          intervals: current.intervals.filter((_, i) => i !== index),
-                        }))}>
-                        <Trash2 size={16} aria-hidden />
-                      </button>
-                    </div>
-                  ))}
-                  <button type="button" className="btn btn-secondary btn-sm" disabled={day.intervals.length >= 100}
-                    aria-label={`Dodaj przedział: ${dayName}`} onClick={() => addInterval(dayIndex, day.intervals.length)}>
-                    <Plus size={14} aria-hidden /> Dodaj przedział
-                  </button>
-                  {day.intervals.length >= 100 && <p className="field-hint">Osiągnięto limit 100 przedziałów.</p>}
+                  {expanded && <AvailabilityIntervals intervals={day.intervals} label={dayName} path={path} errors={errors}
+                    onChange={(intervals) => change(dayIndex, (current) => ({ ...current, intervals }))} />}
                 </div>
               </section>
             );

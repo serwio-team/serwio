@@ -1,6 +1,16 @@
-import type { AvailabilityDay, AvailabilityRequest } from './types';
+import type { AvailabilityDay, AvailabilityInterval, AvailabilityRequest } from './types';
 
 export const WEEKDAYS = ['Poniedziałek', 'Wtorek', 'Środa', 'Czwartek', 'Piątek', 'Sobota', 'Niedziela'];
+export const DEFAULT_AVAILABILITY_INTERVAL = { from: '08:00', to: '16:00' };
+
+export function nextAvailabilityInterval(intervals: AvailabilityInterval[]): AvailabilityInterval {
+  const last = intervals[intervals.length - 1];
+  if (!last || last.to === '24:00' || last.to <= last.from) return { ...DEFAULT_AVAILABILITY_INTERVAL };
+  const [hour, minute] = last.to.split(':');
+  const nextHour = Number(hour) + 1;
+  const to = nextHour === 24 ? '24:00' : `${String(nextHour).padStart(2, '0')}:${minute}`;
+  return { from: last.to, to };
+}
 
 export function hasAvailability(days: AvailabilityDay[]): boolean {
   return days.some((day) => day.intervals.length > 0);

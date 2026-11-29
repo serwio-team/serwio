@@ -4,7 +4,7 @@ Właściciel otwiera tygodniowy edytor z listy lokalizacji lub przez „Ustaw go
 
 Utworzenie zlecenia wymaga przynajmniej jednego zapisanego przedziału w lokalizacji urządzenia. Przy pustym tygodniu `POST /api/service-orders` zwraca `409` z kodem `LOCATION_AVAILABILITY_REQUIRED`. Zapis godzin z formularza zlecenia przywraca jego szkic.
 
-Walidacja obejmuje format i zakres godzin, różne końce, limit 100 przedziałów, unikalne dni, nakładanie w jednym dniu, między dniami i na granicy tygodnia. `24:00` jest dostępne w tekstowym polu końca, ponieważ natywne pole `time` nie reprezentuje tej wartości. Godziny nie są przeliczane między strefami.
+Godziny i minuty wybiera się z list. Koniec może mieć wartość `24:00`. Walidacja obejmuje format i zakres godzin, różne końce, limit 100 przedziałów, unikalne dni, nakładanie w jednym dniu, między dniami i na granicy tygodnia. Godziny zapisują się w strefie lokalizacji.
 
 Fixture'y `serwio-frontend/src/fixtures/availability.ts` obejmują pusty tydzień, wiele okien, noc, pełną dobę, granicę tygodnia i normalizację. Nie są importowane przez kod aplikacji ani używane zamiast API.
 

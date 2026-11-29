@@ -352,6 +352,10 @@ tr:hover .row-actions, .row-actions:focus-within { opacity: 1; }
 .availability-day-panel > .field-error { margin-bottom: 8px; }
 .availability-interval { display: flex; align-items: flex-start; gap: 8px; }
 .availability-interval > .btn-icon { margin-top: 25px; flex-shrink: 0; }
+.availability-time { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 3px; align-items: center; }
+.availability-time-part { position: relative; min-width: 0; }
+.availability-time-part svg { position: absolute; top: 50%; right: 3px; transform: translateY(-50%); pointer-events: none; }
+.field .availability-time select { appearance: none; min-width: 0; padding-inline: 4px 13px; font-variant-numeric: tabular-nums; }
 .availability-clear { margin-top: 10px; }
 .availability-footer { position: sticky; bottom: 0; z-index: 1; flex-wrap: wrap; }
 .confirm-body { display: flex; gap: 12px; align-items: flex-start; padding-bottom: 18px; }

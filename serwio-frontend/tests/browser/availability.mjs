@@ -166,6 +166,53 @@ try {
   await visible(dialog.getByText('Ta lokalizacja jest niedostępna. Nie można odczytać ani zapisać jej dostępności.'));
   assert.equal(await dialog.getByRole('button', { name: 'Zapisz dostępność' }).count(), 0);
   ok('fixture initial loading and GET 404 without editable form');
+
+  await page.unroute('**/api/locations/*/availability');
+  await page.setViewportSize({ width: 1100, height: 800 });
+  const objects = await (await context.request.get(`/api/service-objects?locationId=${id}`)).json();
+  const [device] = objects;
+  await page.goto(`/service-objects/${device.id}`);
+  await page.getByRole('button', { name: 'Utwórz zlecenie', exact: true }).click();
+  const order = dialog.getByRole('button', { name: 'Utwórz zlecenie', exact: true });
+  const editHours = dialog.getByRole('button', { name: 'Ustaw godziny', exact: true });
+  const repair = dialog.getByRole('radio', { name: /Naprawa/ });
+  const description = dialog.getByRole('textbox', { name: /Opis problemu/ });
+  const orderDescription = 'SCRUM-53 — dostępność z formularza zlecenia';
+  await visible(editHours);
+  assert.equal(await order.isDisabled(), true);
+  await repair.check();
+  await description.fill(orderDescription);
+
+  async function saveFromOrder() {
+    await editHours.click();
+    await visible(dialog.getByRole('heading', { name: 'Dostępność: Lokalizacja testowa' }));
+    await add('Wtorek');
+    await input('Wtorek', 1, 'od').fill('08:00');
+    await input('Wtorek', 1, 'do').fill('12:00');
+    await dialog.getByRole('button', { name: 'Zapisz i wróć do zlecenia' }).click();
+    await visible(dialog.getByRole('heading', { name: 'Utwórz zlecenie' }));
+    assert.equal(await repair.isChecked(), true);
+    assert.equal(await description.inputValue(), orderDescription);
+  }
+
+  await saveFromOrder();
+  assert.equal(await order.isEnabled(), true);
+  assert.equal((await context.request.put(`/api/locations/${id}/availability`, { headers, data: { days: [] } })).status(), 200);
+  const conflict = page.waitForResponse(r => r.request().method() === 'POST' && r.url().endsWith('/api/service-orders'));
+  await order.click();
+  const rejectedOrder = await conflict;
+  assert.equal(rejectedOrder.status(), 409);
+  assert.equal((await rejectedOrder.json()).code, 'LOCATION_AVAILABILITY_REQUIRED');
+  await visible(editHours);
+  assert.equal(await order.isDisabled(), true);
+  await saveFromOrder();
+  const creation = page.waitForResponse(r => r.request().method() === 'POST' && r.url().endsWith('/api/service-orders'));
+  await order.click();
+  assert.equal((await creation).status(), 201);
+  await page.waitForURL('**/orders/*');
+  await visible(page.getByText(orderDescription, { exact: true }));
+  assert.equal((await context.request.put(`/api/locations/${id}/availability`, { headers, data: { days: [] } })).status(), 200);
+  ok('empty hours block order, inline editing preserves draft, stale hours get 409, saved hours allow 201');
   assert.deepEqual(runtimeErrors, []);
 } finally {
   await browser.close();

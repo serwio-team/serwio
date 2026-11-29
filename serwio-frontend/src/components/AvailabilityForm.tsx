@@ -1,7 +1,7 @@
 import { Loader2, Plus, Trash2 } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { ApiError, errorMessage } from '../api';
-import { availabilityRequest, editableWeek, validateAvailability, WEEKDAYS } from '../availability';
+import { availabilityRequest, editableWeek, hasAvailability, validateAvailability, WEEKDAYS } from '../availability';
 import { useAvailability, useSaveAvailability } from '../queries';
 import type { AvailabilityDay, AvailabilityResponse, LocationListItemResponse } from '../types';
 import { ErrorState } from './DataState';
@@ -14,7 +14,11 @@ function availabilityError(error: unknown) {
     : errorMessage(error);
 }
 
-export function AvailabilityModal({ location, onClose }: { location: LocationListItemResponse; onClose: () => void }) {
+export function AvailabilityModal({ location, onClose, onReady }: {
+  location: Pick<LocationListItemResponse, 'id' | 'name'>;
+  onClose: () => void;
+  onReady?: () => void;
+}) {
   const schedule = useAvailability(location.id);
   const save = useSaveAvailability(location.id);
   return (
@@ -31,17 +35,18 @@ export function AvailabilityModal({ location, onClose }: { location: LocationLis
           {schedule.isError && <div className="modal-body"><div className="inline-alert inline-alert-error" role="alert">
             {availabilityError(schedule.error)}
           </div></div>}
-          <AvailabilityForm initial={schedule.data!} save={save} onClose={onClose} />
+          <AvailabilityForm initial={schedule.data!} save={save} onClose={onClose} onReady={onReady} />
         </>
       )}
     </Modal>
   );
 }
 
-function AvailabilityForm({ initial, save, onClose }: {
+function AvailabilityForm({ initial, save, onClose, onReady }: {
   initial: AvailabilityResponse;
   save: ReturnType<typeof useSaveAvailability>;
   onClose: () => void;
+  onReady?: () => void;
 }) {
   const [days, setDays] = useState(() => editableWeek(initial.days));
   const [timezone, setTimezone] = useState(initial.timezone);
@@ -65,6 +70,10 @@ function AvailabilityForm({ initial, save, onClose }: {
     const request = availabilityRequest(days);
     save.mutate(request, {
       onSuccess: (response) => {
+        if (onReady && hasAvailability(response.days)) {
+          onReady();
+          return;
+        }
         setDays(editableWeek(response.days));
         setTimezone(response.timezone);
         setErrors({});
@@ -150,7 +159,7 @@ function AvailabilityForm({ initial, save, onClose }: {
         <button type="button" className="btn btn-secondary" onClick={onClose} disabled={save.isPending}>Zamknij</button>
         <button type="submit" className="btn btn-primary" disabled={save.isPending}>
           {save.isPending && <Loader2 size={14} className="spin" aria-hidden />}
-          {save.isPending ? 'Zapisywanie…' : 'Zapisz dostępność'}
+          {save.isPending ? 'Zapisywanie…' : onReady && hasAvailability(days) ? 'Zapisz i wróć do zlecenia' : 'Zapisz dostępność'}
         </button>
       </footer>
     </form>

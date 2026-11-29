@@ -2,6 +2,10 @@ import type { AvailabilityDay, AvailabilityRequest } from './types';
 
 export const WEEKDAYS = ['Poniedziałek', 'Wtorek', 'Środa', 'Czwartek', 'Piątek', 'Sobota', 'Niedziela'];
 
+export function hasAvailability(days: AvailabilityDay[]): boolean {
+  return days.some((day) => day.intervals.length > 0);
+}
+
 export function editableWeek(days: AvailabilityDay[]): AvailabilityDay[] {
   return WEEKDAYS.map((_, index) => ({
     dayOfWeek: index + 1,

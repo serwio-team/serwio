@@ -25,7 +25,15 @@ try {
   assert.ok((await dialog.innerText()).includes('Europe/Warsaw'));
   assert.ok(!(await dialog.innerText()).includes('America/Los_Angeles'));
   ok('real GET, owner action, empty week, API timezone independent of browser');
-  const add = day => dialog.getByRole('button', { name: `Dodaj przedział: ${day}`, exact: true }).click();
+  const dayButton = day => dialog.getByRole('button', { name: day, exact: true });
+  const openDay = async day => {
+    if (await dayButton(day).getAttribute('aria-expanded') === 'false') await dayButton(day).click();
+  };
+  const add = async day => {
+    await openDay(day);
+    await dialog.getByRole('button', { name: `Dodaj przedział: ${day}`, exact: true }).click();
+  };
+  const clearWeek = dialog.getByRole('button', { name: 'Wyczyść godziny tygodnia', exact: true });
   const input = (day, index, endpoint) => dialog.getByRole('textbox', { name: `${day}, przedział ${index}, ${endpoint}`, exact: true });
   const save = dialog.getByRole('button', { name: 'Zapisz dostępność', exact: true });
   await add('Niedziela');
@@ -34,9 +42,14 @@ try {
   await add('Poniedziałek');
   await input('Poniedziałek', 1, 'od').fill('00:00');
   await input('Poniedziałek', 1, 'do').fill('02:00');
+  await dayButton('Niedziela').click();
+  await dayButton('Poniedziałek').click();
   await save.click();
   await visible(dialog.getByRole('alert'));
+  assert.equal(await dayButton('Niedziela').getAttribute('aria-expanded'), 'true');
+  assert.equal(await dayButton('Poniedziałek').getAttribute('aria-expanded'), 'true');
   assert.equal(await input('Poniedziałek', 1, 'od').getAttribute('aria-invalid'), 'true');
+  assert.equal(await input('Poniedziałek', 1, 'od').evaluate(e => e === document.activeElement), true);
   await input('Poniedziałek', 1, 'od').fill('02:00');
   await input('Poniedziałek', 1, 'do').fill('23:00');
   const put = page.waitForResponse(r => r.request().method() === 'PUT' && r.url().endsWith('/availability'));
@@ -45,17 +58,21 @@ try {
   await visible(dialog.getByRole('status'));
   await dialog.getByRole('button', { name: 'Zamknij', exact: true }).last().click();
   await open.click();
+  await openDay('Niedziela');
   await visible(input('Niedziela', 1, 'od'));
   assert.equal(await input('Niedziela', 1, 'do').inputValue(), '02:00');
   ok('week-boundary validation, one real PUT, success and GET round trip');
-  await dialog.getByRole('button', { name: 'Zamknij cały tydzień' }).click();
+  await clearWeek.click();
   await add('Piątek');
   await input('Piątek', 1, 'od').fill('00:00');
   await input('Piątek', 1, 'do').fill('24:00');
+  await add('Piątek');
+  await dialog.getByRole('button', { name: 'Usuń przedział 2: Piątek', exact: true }).click();
+  assert.equal(await input('Piątek', 2, 'od').count(), 0);
   await save.click();
   await visible(dialog.getByRole('status'));
   assert.equal(await input('Piątek', 1, 'do').inputValue(), '24:00');
-  await dialog.getByRole('button', { name: 'Zamknij cały tydzień' }).click();
+  await clearWeek.click();
   const cleared = page.waitForRequest(r => r.method() === 'PUT' && r.url().endsWith('/availability'));
   await save.click();
   assert.deepEqual((await cleared).postDataJSON(), { days: [] });
@@ -98,6 +115,7 @@ try {
   assert.equal(await dialog.count(), 1);
   await visible(dialog.getByRole('status'));
   assert.equal(submissions, before + 1);
+  await openDay('Środa');
   assert.equal(await input('Środa', 1, 'od').inputValue(), '09:00');
   assert.equal(await input('Wtorek', 1, 'od').count(), 0);
   assert.ok((await dialog.innerText()).includes('Pacific/Auckland'));
@@ -110,6 +128,9 @@ try {
   await page.setViewportSize({ width: 320, height: 740 });
   assert.ok(await dialog.evaluate(e => e.scrollWidth <= e.clientWidth));
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  const saveBounds = await save.boundingBox();
+  const modalBounds = await dialog.boundingBox();
+  assert.ok(saveBounds.y + saveBounds.height <= modalBounds.y + modalBounds.height);
   if (process.env.SCREENSHOT_PATH) await page.screenshot({ path: process.env.SCREENSHOT_PATH });
   await page.keyboard.press('Escape');
   await dialog.waitFor({ state: 'hidden' });

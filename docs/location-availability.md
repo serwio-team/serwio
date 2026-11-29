@@ -1,8 +1,8 @@
 # Dostępność lokalizacji
 
-Baza PR: `ms/location-availability-service-orders`, uzgodniona przed implementacją. Backend z tej gałęzi udostępnia wymagane GET/PUT i poprawkę normalizacji północy. Nie włączono rejestracji właściciela ani zmian backendu.
+Właściciel otwiera tygodniowy edytor z listy lokalizacji lub przez „Ustaw godziny” w formularzu zlecenia. Podgląd pokazuje godziny każdego dnia, a po rozwinięciu dnia można edytować jego przedziały. Zapis zastępuje cały tydzień, a formularz i cache otrzymują odpowiedź serwera. Wyczyszczenie tygodnia wysyła `days: []`. Błędy pól z API są mapowane z indeksów wysłanych dni na dni formularza. Edytor otwiera dni zawierające błędy i wskazuje wymagające poprawy pola.
 
-Akcja na `/locations` otwiera tygodniowy edytor. Istniejąca ochrona trasy dopuszcza wyłącznie `ASSET_OWNER`. Zapytania korzystają z `api.ts`, obsługi sesji i CSRF oraz klucza TanStack Query zawierającego ID lokalizacji. Zapis zastępuje cały tydzień, a formularz i cache otrzymują odpowiedź serwera. Puste dni są pomijane, więc zamknięcie całego tygodnia wysyła `days: []`. Błędy pól z API są mapowane z indeksów wysłanych dni na dni formularza. Błąd nie usuwa edycji.
+Utworzenie zlecenia wymaga przynajmniej jednego zapisanego przedziału w lokalizacji urządzenia. Przy pustym tygodniu `POST /api/service-orders` zwraca `409` z kodem `LOCATION_AVAILABILITY_REQUIRED`. Zapis godzin z formularza zlecenia przywraca jego szkic.
 
 Walidacja obejmuje format i zakres godzin, różne końce, limit 100 przedziałów, unikalne dni, nakładanie w jednym dniu, między dniami i na granicy tygodnia. `24:00` jest dostępne w tekstowym polu końca, ponieważ natywne pole `time` nie reprezentuje tej wartości. Godziny nie są przeliczane między strefami.
 
@@ -21,7 +21,7 @@ npm.cmd run build
 
 ## Test przeglądarkowy z backendem
 
-`serwio-frontend/tests/browser/availability.mjs` wymaga osobno dostępnego `playwright-core` i Chrome. Nie jest częścią `npm test`. Używaj wyłącznie izolowanego backendu z tymczasową H2: skrypt zastępuje harmonogram lokalizacji testowej i na końcu go czyści. Uruchom backend z `TEMP_DB=true`, `SEED_DATA=true`, ustalonym `SEED_PASSWORD`, a frontend przez `npm.cmd run dev -- --host 127.0.0.1`.
+`serwio-frontend/tests/browser/availability.mjs` wymaga osobno dostępnego `playwright-core` i Chrome. Skrypt uruchamia się osobno od `npm test` na izolowanym backendzie z tymczasową H2. Tworzy testowe zlecenie i na końcu czyści harmonogram lokalizacji testowej. Uruchom backend z `TEMP_DB=true`, `SEED_DATA=true`, ustalonym `SEED_PASSWORD`, a frontend przez `npm.cmd run dev -- --host 127.0.0.1`.
 
 Przykład w katalogu frontendu, gdy Playwright jest zainstalowany poza projektem:
 
@@ -35,7 +35,7 @@ Opcjonalne zmienne: `CHROME_PATH`, `SERWIO_TEST_URL` (domyślnie `http://127.0.0
 
 Wykonano i uzyskano wynik pozytywny:
 
-- Rzeczywisty backend: logowanie właściciela, GET, PUT, ponowny odczyt, kilka okien, noc niedziela–poniedziałek, pełna doba, normalizacja długiego okna na granicy tygodnia i ponowny zapis odpowiedzi, usunięcie tygodnia.
+- Rzeczywisty backend: logowanie właściciela, GET, PUT, ponowny odczyt, kilka okien, noc niedziela–poniedziałek, pełna doba, normalizacja długiego okna na granicy tygodnia i ponowny zapis odpowiedzi, usunięcie tygodnia. Formularz zlecenia blokuje zapis przy pustym tygodniu, prowadzi do godzin właściwej lokalizacji i zachowuje szkic. Test sprawdza także `409` po zmianie godzin w trakcie oraz poprawny zapis po ich przywróceniu.
 - Rzeczywisty backend: 400 dla równych godzin, 404 dla niedostępnego ID przy GET i PUT, 401 bez sesji, 403 przy braku CSRF i odczycie przez firmę; przekierowanie firmy z `/locations`.
 - Podmienione odpowiedzi w przeglądarce: ładowanie i 404 przy GET, 400 z `detail` i błędem pola dla wtorku wysłanego jako pierwszy dzień, błąd sieci, 404 przy PUT, zachowanie edycji, blokada podczas zapisu, podstawienie odmiennego harmonogramu i strefy z odpowiedzi.
 - UI: brak poziomego przepełnienia przy 320 px, pętla fokusu Tab/Shift+Tab, Escape, powrót fokusu do akcji oraz strefa API przy innej strefie przeglądarki. Brak błędów wykonania JavaScript.

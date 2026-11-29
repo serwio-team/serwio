@@ -332,16 +332,28 @@ tr:hover .row-actions, .row-actions:focus-within { opacity: 1; }
   border-top: 1px solid var(--border); background: var(--surface-2);
 }
 .modal-loading { display: grid; place-items: center; padding: 48px; color: var(--text-3); }
-.availability-body { display: grid; gap: 14px; padding-bottom: 18px; }
+.availability-body { display: grid; gap: 10px; padding-bottom: 18px; }
+.availability-body .inline-alert { margin-bottom: 0; }
 .availability-fields { border: 0; padding: 0; min-width: 0; }
-.availability-day { border: 1px solid var(--border); border-radius: var(--radius); padding: 12px; margin-top: 14px; min-width: 0; }
-.availability-day legend { font-weight: 600; padding: 0 4px; }
-.availability-day > p { margin-bottom: 10px; }
+.availability-day { border: 1px solid var(--border); border-radius: var(--radius); }
+.availability-day + .availability-day { margin-top: 6px; }
+.availability-day-toggle {
+  display: grid; grid-template-columns: max-content minmax(0, 1fr) auto; align-items: center;
+  width: 100%; min-height: 38px; gap: 8px; border: 0; border-radius: var(--radius); padding: 7px 10px;
+  background: var(--surface); color: var(--text); font: inherit; font-size: 13px; font-weight: 600;
+  text-align: left; cursor: pointer;
+}
+.availability-day-toggle:hover:not(:disabled), .availability-day-toggle[aria-expanded='true'] { background: var(--surface-2); }
+.availability-day-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.availability-day-toggle:disabled { opacity: 0.6; cursor: default; }
+.availability-day-toggle[aria-expanded='true'] svg { transform: rotate(180deg); }
+.availability-day-hours { font-size: 12.5px; font-weight: 400; text-align: right; overflow-wrap: anywhere; }
+.availability-day-panel { border-top: 1px solid var(--border); padding: 10px; }
+.availability-day-panel > .field-error { margin-bottom: 8px; }
 .availability-interval { display: flex; align-items: flex-start; gap: 8px; }
 .availability-interval > .btn-icon { margin-top: 25px; flex-shrink: 0; }
-.availability-summary { font-size: 13px; }
-.availability-summary dl > div { display: grid; grid-template-columns: minmax(100px, 1fr) 2fr; gap: 8px; margin-top: 6px; }
-.availability-summary dd { margin: 0; overflow-wrap: anywhere; }
+.availability-clear { margin-top: 10px; }
+.availability-footer { position: sticky; bottom: 0; z-index: 1; flex-wrap: wrap; }
 .confirm-body { display: flex; gap: 12px; align-items: flex-start; padding-bottom: 18px; }
 .confirm-body p { color: var(--text-2); padding-top: 4px; }
 .confirm-icon {

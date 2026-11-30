@@ -104,10 +104,11 @@ export function useLocation(id: string | undefined) {
   });
 }
 
-export function useAvailability(id: string) {
+export function useAvailability(id: string, enabled = true) {
   return useQuery({
     queryKey: queryKeys.availability(id),
     queryFn: () => api.getAvailability(id),
+    enabled,
     refetchOnWindowFocus: false,
   });
 }

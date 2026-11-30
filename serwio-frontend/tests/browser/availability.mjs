@@ -25,45 +25,73 @@ try {
   assert.ok((await dialog.innerText()).includes('Europe/Warsaw'));
   assert.ok(!(await dialog.innerText()).includes('America/Los_Angeles'));
   ok('real GET, owner action, empty week, API timezone independent of browser');
-  const add = day => dialog.getByRole('button', { name: `Dodaj przedział: ${day}`, exact: true }).click();
-  const input = (day, index, endpoint) => dialog.getByRole('textbox', { name: `${day}, przedział ${index}, ${endpoint}`, exact: true });
+  const dayButton = day => dialog.getByRole('button', { name: day, exact: true });
+  const openDay = async day => {
+    if (await dayButton(day).getAttribute('aria-expanded') === 'false') await dayButton(day).click();
+  };
+  const add = async day => {
+    await openDay(day);
+    await dialog.getByRole('button', { name: `Dodaj przedział: ${day}`, exact: true }).click();
+  };
+  const clearWeek = dialog.getByRole('button', { name: 'Wyczyść godziny tygodnia', exact: true });
+  const timePart = (day, index, endpoint, part = 'godzina') =>
+    dialog.getByRole('combobox', { name: `${day}, przedział ${index}, ${endpoint}, ${part}`, exact: true });
+  const setTime = async (day, index, endpoint, value) => {
+    const [hour, minute] = value.split(':');
+    await timePart(day, index, endpoint).selectOption(hour);
+    if (hour !== '24') await timePart(day, index, endpoint, 'minuty').selectOption(minute);
+  };
+  const getTime = async (day, index, endpoint) =>
+    `${await timePart(day, index, endpoint).inputValue()}:${await timePart(day, index, endpoint, 'minuty').inputValue()}`;
   const save = dialog.getByRole('button', { name: 'Zapisz dostępność', exact: true });
   await add('Niedziela');
-  await input('Niedziela', 1, 'od').fill('22:00');
-  await input('Niedziela', 1, 'do').fill('02:00');
+  assert.equal(await getTime('Niedziela', 1, 'od'), '08:00');
+  assert.equal(await getTime('Niedziela', 1, 'do'), '16:00');
+  await setTime('Niedziela', 1, 'od', '22:00');
+  await setTime('Niedziela', 1, 'do', '02:07');
   await add('Poniedziałek');
-  await input('Poniedziałek', 1, 'od').fill('00:00');
-  await input('Poniedziałek', 1, 'do').fill('02:00');
+  await setTime('Poniedziałek', 1, 'od', '00:00');
+  await setTime('Poniedziałek', 1, 'do', '02:00');
+  await dayButton('Niedziela').click();
+  await dayButton('Poniedziałek').click();
   await save.click();
   await visible(dialog.getByRole('alert'));
-  assert.equal(await input('Poniedziałek', 1, 'od').getAttribute('aria-invalid'), 'true');
-  await input('Poniedziałek', 1, 'od').fill('02:00');
-  await input('Poniedziałek', 1, 'do').fill('23:00');
+  assert.equal(await dayButton('Niedziela').getAttribute('aria-expanded'), 'true');
+  assert.equal(await dayButton('Poniedziałek').getAttribute('aria-expanded'), 'true');
+  assert.equal(await timePart('Poniedziałek', 1, 'od').getAttribute('aria-invalid'), 'true');
+  assert.equal(await timePart('Poniedziałek', 1, 'od').evaluate(e => e === document.activeElement), true);
+  await setTime('Poniedziałek', 1, 'od', '02:07');
+  await setTime('Poniedziałek', 1, 'do', '23:00');
   const put = page.waitForResponse(r => r.request().method() === 'PUT' && r.url().endsWith('/availability'));
   await save.click();
   assert.equal((await put).status(), 200);
   await visible(dialog.getByRole('status'));
   await dialog.getByRole('button', { name: 'Zamknij', exact: true }).last().click();
   await open.click();
-  await visible(input('Niedziela', 1, 'od'));
-  assert.equal(await input('Niedziela', 1, 'do').inputValue(), '02:00');
+  await openDay('Niedziela');
+  await visible(timePart('Niedziela', 1, 'od'));
+  assert.equal(await getTime('Niedziela', 1, 'do'), '02:07');
   ok('week-boundary validation, one real PUT, success and GET round trip');
-  await dialog.getByRole('button', { name: 'Zamknij cały tydzień' }).click();
+  await clearWeek.click();
   await add('Piątek');
-  await input('Piątek', 1, 'od').fill('00:00');
-  await input('Piątek', 1, 'do').fill('24:00');
+  await setTime('Piątek', 1, 'od', '00:00');
+  await setTime('Piątek', 1, 'do', '23:30');
+  await setTime('Piątek', 1, 'do', '24:00');
+  assert.equal(await timePart('Piątek', 1, 'do', 'minuty').isDisabled(), true);
+  await add('Piątek');
+  await dialog.getByRole('button', { name: 'Usuń przedział 2: Piątek', exact: true }).click();
+  assert.equal(await timePart('Piątek', 2, 'od').count(), 0);
   await save.click();
   await visible(dialog.getByRole('status'));
-  assert.equal(await input('Piątek', 1, 'do').inputValue(), '24:00');
-  await dialog.getByRole('button', { name: 'Zamknij cały tydzień' }).click();
+  assert.equal(await getTime('Piątek', 1, 'do'), '24:00');
+  await clearWeek.click();
   const cleared = page.waitForRequest(r => r.method() === 'PUT' && r.url().endsWith('/availability'));
   await save.click();
   assert.deepEqual((await cleared).postDataJSON(), { days: [] });
   await visible(dialog.getByRole('status'));
   ok('real full-day normalization and clearing week with days: []');
   await add('Wtorek');
-  await input('Wtorek', 1, 'od').fill('08:00');
-  await input('Wtorek', 1, 'do').fill('12:00');
+  await setTime('Wtorek', 1, 'do', '12:00');
   let mockMode = '400';
   let submissions = 0;
   await page.route('**/api/locations/*/availability', async route => {
@@ -77,13 +105,13 @@ try {
   });
   await save.click();
   await visible(dialog.getByText('Testowy błąd pola.'));
-  assert.equal(await input('Wtorek', 1, 'od').getAttribute('aria-invalid'), 'true');
-  assert.equal(await input('Wtorek', 1, 'od').inputValue(), '08:00');
+  assert.equal(await timePart('Wtorek', 1, 'od').getAttribute('aria-invalid'), 'true');
+  assert.equal(await getTime('Wtorek', 1, 'od'), '08:00');
   ok('fixture 400 detail and sparse request field index mapped to Tuesday');
   mockMode = 'network';
   await save.click();
   await visible(dialog.getByText('Brak połączenia z serwerem. Czy backend działa?'));
-  assert.equal(await input('Wtorek', 1, 'od').inputValue(), '08:00');
+  assert.equal(await getTime('Wtorek', 1, 'od'), '08:00');
   mockMode = '404';
   await save.click();
   await visible(dialog.getByText('Ta lokalizacja jest niedostępna. Nie można odczytać ani zapisać jej dostępności.'));
@@ -93,13 +121,14 @@ try {
   const before = submissions;
   await save.click();
   assert.equal(await dialog.getByRole('button', { name: 'Zapisywanie…' }).isDisabled(), true);
-  assert.equal(await input('Wtorek', 1, 'od').isDisabled(), true);
+  assert.equal(await timePart('Wtorek', 1, 'od').isDisabled(), true);
   await page.keyboard.press('Escape');
   assert.equal(await dialog.count(), 1);
   await visible(dialog.getByRole('status'));
   assert.equal(submissions, before + 1);
-  assert.equal(await input('Środa', 1, 'od').inputValue(), '09:00');
-  assert.equal(await input('Wtorek', 1, 'od').count(), 0);
+  await openDay('Środa');
+  assert.equal(await getTime('Środa', 1, 'od'), '09:00');
+  assert.equal(await timePart('Wtorek', 1, 'od').count(), 0);
   assert.ok((await dialog.innerText()).includes('Pacific/Auckland'));
   ok('fixture pending state, close guard, server response replaces draft and timezone');
   await save.focus();
@@ -110,6 +139,9 @@ try {
   await page.setViewportSize({ width: 320, height: 740 });
   assert.ok(await dialog.evaluate(e => e.scrollWidth <= e.clientWidth));
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  const saveBounds = await save.boundingBox();
+  const modalBounds = await dialog.boundingBox();
+  assert.ok(saveBounds.y + saveBounds.height <= modalBounds.y + modalBounds.height);
   if (process.env.SCREENSHOT_PATH) await page.screenshot({ path: process.env.SCREENSHOT_PATH });
   await page.keyboard.press('Escape');
   await dialog.waitFor({ state: 'hidden' });
@@ -154,6 +186,65 @@ try {
   await page.unroute('**/api/locations/*/availability');
   await page.reload();
   await visible(open);
+  await open.click();
+  await add('Sobota');
+  await setTime('Sobota', 1, 'od', '10:30');
+  await setTime('Sobota', 1, 'do', '12:00');
+  const bulkTrigger = dialog.getByRole('button', { name: 'Ustaw godziny dla wielu dni', exact: true });
+  await bulkTrigger.click();
+  const bulk = dialog.getByRole('region', { name: 'Te same godziny w wielu dniach' });
+  const workdays = bulk.getByRole('button', { name: 'Pon.–pt.', exact: true });
+  const allDays = bulk.getByRole('button', { name: 'Cały tydzień', exact: true });
+  assert.equal(await workdays.getAttribute('aria-pressed'), 'true');
+  assert.equal(await bulk.getByRole('checkbox', { name: 'Sobota' }).isChecked(), false);
+  assert.equal(await save.isDisabled(), true);
+  await setTime('Wiele dni', 1, 'od', '09:07');
+  await setTime('Wiele dni', 1, 'do', '09:07');
+  await bulk.getByRole('button', { name: 'Zastosuj (5 dni)', exact: true }).click();
+  await visible(bulk.getByRole('alert'));
+  assert.equal(await timePart('Wiele dni', 1, 'do').getAttribute('aria-invalid'), 'true');
+  await setTime('Wiele dni', 1, 'do', '12:00');
+  await bulk.getByRole('button', { name: 'Dodaj przedział: Wiele dni', exact: true }).click();
+  await setTime('Wiele dni', 2, 'od', '13:00');
+  await setTime('Wiele dni', 2, 'do', '16:15');
+  await page.setViewportSize({ width: 320, height: 740 });
+  assert.ok(await dialog.evaluate(e => e.scrollWidth <= e.clientWidth));
+  if (process.env.BULK_SCREENSHOT_PATH) await page.screenshot({ path: process.env.BULK_SCREENSHOT_PATH });
+  await bulk.getByRole('button', { name: 'Zastosuj (5 dni)', exact: true }).click();
+  await visible(save);
+  assert.equal(await save.isEnabled(), true);
+  await save.click();
+  await visible(dialog.getByRole('status'));
+  const weekdayIntervals = [{ from: '09:07', to: '12:00' }, { from: '13:00', to: '16:15' }];
+  const savedWeekdays = await (await context.request.get(`/api/locations/${id}/availability`)).json();
+  assert.deepEqual(savedWeekdays.days, [
+    ...[1, 2, 3, 4, 5].map(dayOfWeek => ({ dayOfWeek, intervals: weekdayIntervals })),
+    { dayOfWeek: 6, intervals: [{ from: '10:30', to: '12:00' }] },
+  ]);
+
+  await openDay('Środa');
+  await dialog.locator('.availability-day').filter({ has: page.getByRole('button', { name: 'Środa', exact: true }) })
+    .getByRole('button', { name: 'Powiel godziny', exact: true }).click();
+  assert.equal(await getTime('Wiele dni', 1, 'od'), '09:07');
+  assert.equal(await getTime('Wiele dni', 2, 'do'), '16:15');
+  await allDays.click();
+  assert.equal(await bulk.getByRole('checkbox', { name: 'Niedziela' }).isChecked(), true);
+  await bulk.getByRole('checkbox', { name: 'Piątek' }).uncheck();
+  await bulk.getByRole('checkbox', { name: 'Piątek' }).check();
+  await bulk.getByRole('button', { name: 'Zastosuj (7 dni)', exact: true }).click();
+  await save.click();
+  await visible(dialog.getByRole('status'));
+  const savedWholeWeek = await (await context.request.get(`/api/locations/${id}/availability`)).json();
+  assert.deepEqual(savedWholeWeek.days, [1, 2, 3, 4, 5, 6, 7].map(dayOfWeek => ({ dayOfWeek, intervals: weekdayIntervals })));
+  await clearWeek.click();
+  await save.click();
+  await visible(dialog.getByRole('status'));
+  await page.keyboard.press('Escape');
+  await dialog.waitFor({ state: 'hidden' });
+  ok('batch weekdays preserve weekends, invalid batch stays open, day copy applies multiple windows to all seven days');
+
+  await page.reload();
+  await visible(open);
   let releaseGet;
   const getGate = new Promise(resolve => { releaseGet = resolve; });
   await page.route('**/api/locations/*/availability', async route => {
@@ -166,6 +257,52 @@ try {
   await visible(dialog.getByText('Ta lokalizacja jest niedostępna. Nie można odczytać ani zapisać jej dostępności.'));
   assert.equal(await dialog.getByRole('button', { name: 'Zapisz dostępność' }).count(), 0);
   ok('fixture initial loading and GET 404 without editable form');
+
+  await page.unroute('**/api/locations/*/availability');
+  await page.setViewportSize({ width: 1100, height: 800 });
+  const objects = await (await context.request.get(`/api/service-objects?locationId=${id}`)).json();
+  const [device] = objects;
+  await page.goto(`/service-objects/${device.id}`);
+  await page.getByRole('button', { name: 'Utwórz zlecenie', exact: true }).click();
+  const order = dialog.getByRole('button', { name: 'Utwórz zlecenie', exact: true });
+  const editHours = dialog.getByRole('button', { name: 'Ustaw godziny', exact: true });
+  const repair = dialog.getByRole('radio', { name: /Naprawa/ });
+  const description = dialog.getByRole('textbox', { name: /Opis problemu/ });
+  const orderDescription = 'SCRUM-53 — dostępność z formularza zlecenia';
+  await visible(editHours);
+  assert.equal(await order.isDisabled(), true);
+  await repair.check();
+  await description.fill(orderDescription);
+
+  async function saveFromOrder() {
+    await editHours.click();
+    await visible(dialog.getByRole('heading', { name: 'Dostępność: Lokalizacja testowa' }));
+    await add('Wtorek');
+    await setTime('Wtorek', 1, 'do', '12:00');
+    await dialog.getByRole('button', { name: 'Zapisz i wróć do zlecenia' }).click();
+    await visible(dialog.getByRole('heading', { name: 'Utwórz zlecenie' }));
+    assert.equal(await repair.isChecked(), true);
+    assert.equal(await description.inputValue(), orderDescription);
+  }
+
+  await saveFromOrder();
+  assert.equal(await order.isEnabled(), true);
+  assert.equal((await context.request.put(`/api/locations/${id}/availability`, { headers, data: { days: [] } })).status(), 200);
+  const conflict = page.waitForResponse(r => r.request().method() === 'POST' && r.url().endsWith('/api/service-orders'));
+  await order.click();
+  const rejectedOrder = await conflict;
+  assert.equal(rejectedOrder.status(), 409);
+  assert.equal((await rejectedOrder.json()).code, 'LOCATION_AVAILABILITY_REQUIRED');
+  await visible(editHours);
+  assert.equal(await order.isDisabled(), true);
+  await saveFromOrder();
+  const creation = page.waitForResponse(r => r.request().method() === 'POST' && r.url().endsWith('/api/service-orders'));
+  await order.click();
+  assert.equal((await creation).status(), 201);
+  await page.waitForURL('**/orders/*');
+  await visible(page.getByText(orderDescription, { exact: true }));
+  assert.equal((await context.request.put(`/api/locations/${id}/availability`, { headers, data: { days: [] } })).status(), 200);
+  ok('empty hours block order, inline editing preserves draft, stale hours get 409, saved hours allow 201');
   assert.deepEqual(runtimeErrors, []);
 } finally {
   await browser.close();

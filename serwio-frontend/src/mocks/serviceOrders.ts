@@ -6,8 +6,10 @@ import {
   serviceVisitFixtures,
   visitAvailabilityFixture,
 } from '../fixtures/serviceOrders';
+import { hasAvailability } from '../availability';
 import type {
   AssetOwnerResponse,
+  AvailabilityResponse,
   LocationResponse,
   OrderAssignmentResponse,
   ServiceBranchResponse,
@@ -92,12 +94,19 @@ async function create(body: Record<string, unknown>): Promise<Response> {
   }
   if (object.failure) return object.failure;
 
-  const [location, owner] = await Promise.all([
-    load<LocationResponse>(`/api/locations/${encodeURIComponent(object.data!.locationId)}`),
+  const locationPath = `/api/locations/${encodeURIComponent(object.data!.locationId)}`;
+  const [location, owner, availability] = await Promise.all([
+    load<LocationResponse>(locationPath),
     load<AssetOwnerResponse>('/api/owners/me'),
+    load<AvailabilityResponse>(`${locationPath}/availability`),
   ]);
   if (location.failure) return location.failure;
   if (owner.failure) return owner.failure;
+  if (availability.failure) return availability.failure;
+  if (!hasAvailability(availability.data!.days)) {
+    return problem({ status: 409, code: 'LOCATION_AVAILABILITY_REQUIRED',
+      detail: 'Ustaw godziny dostępności tej lokalizacji, aby utworzyć zlecenie.' });
+  }
 
   const order: ServiceOrderResponse = {
     id: crypto.randomUUID(),

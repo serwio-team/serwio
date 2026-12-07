@@ -5,12 +5,13 @@
 <h1>Serwio</h1>
 
 <p>
-  A platform for service work orders: from an asset owner's request<br />
-  to a technician's visit, the service report and the maintenance history.
+  A platform for service work orders, from an asset owner's request<br />
+  through the technician's visit and report to order closure.
 </p>
 
+<!-- Update the release overview link when publishing a new version. -->
 <p>
-  <a href="docs/serwio_specyfikacja_v0.1.md"><strong>Read the specification »</strong></a>
+  <a href="docs/releases/v0.1.md"><strong>Latest release overview »</strong></a>
   <br />
   <br />
   <a href="#getting-started">Getting started</a>
@@ -31,7 +32,7 @@
 Serwio brings all three parties of a service order into one web app. An asset owner, such as
 a restaurant, hotel or factory, requests a repair or an inspection of a device. The service
 company assigns the order to its branches and technicians. A technician agrees on a time,
-carries out the visit and writes a report that stays in the asset's history.
+carries out the visit and writes a report that stays with the order.
 
 The model is not tied to one industry: an asset can be a heat pump, an air conditioner,
 a coffee machine or a production line. The interface is in Polish.
@@ -40,7 +41,7 @@ a coffee machine or a production line. The interface is in Polish.
 
 | Role | What they do in Serwio |
 | --- | --- |
-| **Asset owner** | Signs up, adds locations with opening hours and devices, creates orders, accepts visit times and confirms completed work |
+| **Asset owner** | Signs up, adds locations with opening hours and devices, creates orders, responds to proposed visit times and reads finalized reports |
 | **Service company** | Manages branches and technicians, assigns orders to whole branches or selected people, plans visits and closes orders |
 | **Technician** | Sees orders for their branch and their own, proposes visit times, carries out visits and writes the report |
 

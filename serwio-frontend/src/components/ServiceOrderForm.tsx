@@ -111,7 +111,7 @@ function ObjectPreview({ object }: { object: ServiceObjectResponse }) {
   );
 }
 
-function submitErrorMessage(error: unknown): string {
+export function submitErrorMessage(error: unknown): string {
   if (error instanceof ApiError && error.status === 403) return 'Nie masz uprawnień do tworzenia zleceń dla tego urządzenia.';
   if (error instanceof ApiError && error.status === 503) {
     return 'Nie można teraz utworzyć zlecenia, bo firma serwisowa jest niedostępna. Spróbuj później.';

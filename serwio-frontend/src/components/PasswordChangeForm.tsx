@@ -8,6 +8,18 @@ import { useToast } from './Toast';
 
 const EMPTY = { currentPassword: '', newPassword: '', confirmPassword: '' };
 
+export function validatePasswordChange(values: typeof EMPTY): Record<string, string[]> {
+  const errors: Record<string, string[]> = {};
+  if (!values.currentPassword.trim()) errors.currentPassword = ['Podaj aktualne hasło.'];
+  if (!values.newPassword.trim()) errors.newPassword = ['Podaj nowe hasło.'];
+  else if (values.newPassword.length < 8 || values.newPassword.length > 72) {
+    errors.newPassword = ['Nowe hasło musi mieć od 8 do 72 znaków.'];
+  }
+  if (!values.confirmPassword) errors.confirmPassword = ['Powtórz nowe hasło.'];
+  else if (values.newPassword !== values.confirmPassword) errors.confirmPassword = ['Hasła muszą być takie same.'];
+  return errors;
+}
+
 export function PasswordChangeForm() {
   const [values, setValues] = useState(EMPTY);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string[]>>({});
@@ -29,14 +41,7 @@ export function PasswordChangeForm() {
     event.preventDefault();
     if (changePassword.isPending) return;
     const form = event.currentTarget;
-    const errors: Record<string, string[]> = {};
-    if (!values.currentPassword.trim()) errors.currentPassword = ['Podaj aktualne hasło.'];
-    if (!values.newPassword.trim()) errors.newPassword = ['Podaj nowe hasło.'];
-    else if (values.newPassword.length < 8 || values.newPassword.length > 72) {
-      errors.newPassword = ['Nowe hasło musi mieć od 8 do 72 znaków.'];
-    }
-    if (!values.confirmPassword) errors.confirmPassword = ['Powtórz nowe hasło.'];
-    else if (values.newPassword !== values.confirmPassword) errors.confirmPassword = ['Hasła muszą być takie same.'];
+    const errors = validatePasswordChange(values);
     setFieldErrors(errors);
     setFormError(null);
     if (Object.keys(errors).length) {

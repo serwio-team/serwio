@@ -9,7 +9,7 @@ async function load(path) {
   return import(`data:text/javascript;base64,${Buffer.from(outputText).toString('base64')}`);
 }
 
-const { validateAvailability, availabilityRequest, editableWeek } = await load('../../../../serwio-frontend/src/availability.ts');
+const { validateAvailability, availabilityRequest, editableWeek, nextAvailabilityInterval } = await load('../../../../serwio-frontend/src/availability.ts');
 const { availabilityFixtures } = await load('../../../../serwio-frontend/src/fixtures/availability.ts');
 const day = (dayOfWeek, ...intervals) => ({ dayOfWeek, intervals: intervals.map(([from, to]) => ({ from, to })) });
 const valid = (days) => assert.deepEqual(validateAvailability(days), {});
@@ -32,6 +32,13 @@ test('hours use strict HH:mm, allow 24:00 only as end, and reject equal ends', (
   }
   valid([day(1, ['00:00', '24:00'])]);
   valid([day(1, ['22:00', '00:00'])]);
+});
+
+test('suggested hours fill the first interval and extend existing same-day hours up to midnight', () => {
+  assert.deepEqual(nextAvailabilityInterval([]), { from: '08:00', to: '16:00' });
+  assert.deepEqual(nextAvailabilityInterval(day(1, ['08:00', '12:07']).intervals), { from: '12:07', to: '13:07' });
+  assert.deepEqual(nextAvailabilityInterval(day(1, ['21:00', '23:30']).intervals), { from: '23:30', to: '24:00' });
+  assert.deepEqual(nextAvailabilityInterval(day(1, ['22:00', '02:00']).intervals), { from: '08:00', to: '16:00' });
 });
 
 test('touching intervals are valid and nested or overlapping intervals mark both fields', () => {

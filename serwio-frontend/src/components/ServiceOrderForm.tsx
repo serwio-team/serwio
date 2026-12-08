@@ -3,8 +3,10 @@ import { Box, Loader2, MapPin } from 'lucide-react';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ApiError, errorMessage } from '../api';
-import { queryKeys, useCreateServiceOrder, useLocation, useServiceObject } from '../queries';
+import { hasAvailability } from '../availability';
+import { queryKeys, useAvailability, useCreateServiceOrder, useLocation, useServiceObject } from '../queries';
 import type { ServiceObjectResponse, ServiceOrderType } from '../types';
+import { AvailabilityModal } from './AvailabilityForm';
 import { ErrorState } from './DataState';
 import { TextareaField } from './Field';
 import { Modal } from './Modal';
@@ -29,6 +31,12 @@ const SERVICE_ORDER_TYPES: { value: ServiceOrderType; label: string; description
 ];
 
 const MAX_DESCRIPTION_LENGTH = 100000;
+const AVAILABILITY_REQUIRED_MESSAGE = 'Ustaw godziny dostępności tej lokalizacji, aby utworzyć zlecenie.';
+
+interface OrderDraft {
+  orderType: ServiceOrderType | '';
+  description: string;
+}
 
 export function serviceOrderTypeLabel(type: string): string {
   return SERVICE_ORDER_TYPES.find((t) => t.value === type)?.label ?? type;
@@ -42,6 +50,8 @@ const GONE_MESSAGE = 'To urządzenie już nie istnieje. Lista została odśwież
 
 export function ServiceOrderCreateModal({ serviceObjectId, onClose }: { serviceObjectId: string; onClose: () => void }) {
   const object = useServiceObject(serviceObjectId);
+  const [draft, setDraft] = useState<OrderDraft>({ orderType: '', description: '' });
+  const [editingAvailability, setEditingAvailability] = useState(false);
   const toast = useToast();
   const queryClient = useQueryClient();
   const onCloseRef = useRef(onClose);
@@ -65,7 +75,13 @@ export function ServiceOrderCreateModal({ serviceObjectId, onClose }: { serviceO
       </div>
     );
   } else {
-    body = <ServiceOrderForm object={object.data} onClose={onClose} />;
+    if (editingAvailability) {
+      const returnToOrder = () => setEditingAvailability(false);
+      return <AvailabilityModal location={{ id: object.data.locationId, name: object.data.locationName }}
+        onClose={returnToOrder} onReady={returnToOrder} />;
+    }
+    body = <ServiceOrderForm object={object.data} draft={draft} onDraftChange={setDraft}
+      onEditAvailability={() => setEditingAvailability(true)} onClose={onClose} />;
   }
 
   return (
@@ -119,17 +135,27 @@ export function submitErrorMessage(error: unknown): string {
   return errorMessage(error);
 }
 
-function ServiceOrderForm({ object, onClose }: { object: ServiceObjectResponse; onClose: () => void }) {
-  const [orderType, setOrderType] = useState<ServiceOrderType | ''>('');
-  const [description, setDescription] = useState('');
+function ServiceOrderForm({ object, draft, onDraftChange, onEditAvailability, onClose }: {
+  object: ServiceObjectResponse;
+  draft: OrderDraft;
+  onDraftChange: (draft: OrderDraft) => void;
+  onEditAvailability: () => void;
+  onClose: () => void;
+}) {
+  const { orderType, description } = draft;
   const [fieldErrors, setFieldErrors] = useState<Record<string, string[]>>({});
   const formRef = useRef<HTMLFormElement>(null);
   const create = useCreateServiceOrder();
+  const availability = useAvailability(object.locationId, object.active);
   const toast = useToast();
   const navigate = useNavigate();
   const selected = SERVICE_ORDER_TYPES.find((t) => t.value === orderType);
   const typeInvalid = Boolean(fieldErrors.orderType?.length);
-  const formErrorShown = create.isError && !fieldErrors.orderType?.length && !fieldErrors.description?.length;
+  const availabilityRejected = create.error instanceof ApiError && create.error.code === 'LOCATION_AVAILABILITY_REQUIRED';
+  const checkingAvailability = availability.isPending || (availabilityRejected && availability.isFetching);
+  const missingAvailability = availability.isSuccess && !hasAvailability(availability.data.days);
+  const canCreate = availability.isSuccess && !checkingAvailability && !missingAvailability;
+  const formErrorShown = create.isError && !availabilityRejected && !fieldErrors.orderType?.length && !fieldErrors.description?.length;
 
   function showErrors(errors: Record<string, string[]>) {
     setFieldErrors(errors);
@@ -138,6 +164,7 @@ function ServiceOrderForm({ object, onClose }: { object: ServiceObjectResponse; 
 
   function submit(event: FormEvent) {
     event.preventDefault();
+    if (!canCreate || create.isPending) return;
     const errors: Record<string, string[]> = {};
     if (!orderType) errors.orderType = ['Wybierz typ zlecenia.'];
     if (description.trim() === '') errors.description = [`Uzupełnij pole „${selected?.field ?? 'Opis problemu'}”.`];
@@ -156,6 +183,8 @@ function ServiceOrderForm({ object, onClose }: { object: ServiceObjectResponse; 
         if (e instanceof ApiError && e.status === 404) {
           toast.error(GONE_MESSAGE);
           onClose();
+        } else if (e instanceof ApiError && e.code === 'LOCATION_AVAILABILITY_REQUIRED') {
+          void availability.refetch();
         } else if (e instanceof ApiError) {
           showErrors(e.fieldErrors);
         }
@@ -187,6 +216,19 @@ function ServiceOrderForm({ object, onClose }: { object: ServiceObjectResponse; 
           </div>
         )}
         <ObjectPreview object={object} />
+        {checkingAvailability ? (
+          <p className="muted" role="status">Sprawdzanie godzin dostępności lokalizacji…</p>
+        ) : availability.isError ? (
+          <ErrorState message="Nie udało się pobrać godzin dostępności lokalizacji."
+            onRetry={() => void availability.refetch()} />
+        ) : missingAvailability && (
+          <div className="inline-alert inline-alert-warning" role="alert">
+            <div>
+              <p>{AVAILABILITY_REQUIRED_MESSAGE}</p>
+              <button type="button" className="btn btn-secondary btn-sm" onClick={onEditAvailability}>Ustaw godziny</button>
+            </div>
+          </div>
+        )}
         <fieldset className={`field choice-field${typeInvalid ? ' field-invalid' : ''}`}>
           <legend className="field-label">Typ zlecenia</legend>
           <div className="choice-group">
@@ -198,7 +240,7 @@ function ServiceOrderForm({ object, onClose }: { object: ServiceObjectResponse; 
                   value={t.value}
                   checked={orderType === t.value}
                   onChange={() => {
-                    setOrderType(t.value);
+                    onDraftChange({ ...draft, orderType: t.value });
                     setFieldErrors((f) => ({ ...f, orderType: [] }));
                   }}
                   aria-invalid={typeInvalid && index === 0 ? true : undefined}
@@ -220,7 +262,7 @@ function ServiceOrderForm({ object, onClose }: { object: ServiceObjectResponse; 
           rows={5}
           value={description}
           onChange={(v) => {
-            setDescription(v);
+            onDraftChange({ ...draft, description: v });
             setFieldErrors((f) => ({ ...f, description: [] }));
           }}
           errors={fieldErrors.description}
@@ -231,7 +273,7 @@ function ServiceOrderForm({ object, onClose }: { object: ServiceObjectResponse; 
       </div>
       <footer className="modal-footer">
         <button type="button" className="btn btn-secondary" onClick={onClose} disabled={create.isPending}>Anuluj</button>
-        <button type="submit" className="btn btn-primary" disabled={create.isPending}>
+        <button type="submit" className="btn btn-primary" disabled={create.isPending || !canCreate}>
           {create.isPending && <Loader2 size={14} className="spin" aria-hidden />}
           {create.isPending ? 'Tworzenie…' : 'Utwórz zlecenie'}
         </button>

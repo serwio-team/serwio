@@ -1,11 +1,12 @@
-import { Loader2, Plus, Trash2 } from 'lucide-react';
-import { useState, type FormEvent } from 'react';
+import { CalendarDays, ChevronDown, Loader2 } from 'lucide-react';
+import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { ApiError, errorMessage } from '../api';
-import { availabilityRequest, editableWeek, validateAvailability, WEEKDAYS } from '../availability';
+import { availabilityRequest, DEFAULT_AVAILABILITY_INTERVAL, editableWeek, hasAvailability, validateAvailability, WEEKDAYS } from '../availability';
 import { useAvailability, useSaveAvailability } from '../queries';
-import type { AvailabilityDay, AvailabilityResponse, LocationListItemResponse } from '../types';
+import type { AvailabilityDay, AvailabilityInterval, AvailabilityResponse, LocationListItemResponse } from '../types';
+import { AvailabilityBulkEditor } from './AvailabilityBulkEditor';
+import { AvailabilityIntervals } from './AvailabilityIntervals';
 import { ErrorState } from './DataState';
-import { Field } from './Field';
 import { Modal } from './Modal';
 
 function availabilityError(error: unknown) {
@@ -14,7 +15,11 @@ function availabilityError(error: unknown) {
     : errorMessage(error);
 }
 
-export function AvailabilityModal({ location, onClose }: { location: LocationListItemResponse; onClose: () => void }) {
+export function AvailabilityModal({ location, onClose, onReady }: {
+  location: Pick<LocationListItemResponse, 'id' | 'name'>;
+  onClose: () => void;
+  onReady?: () => void;
+}) {
   const schedule = useAvailability(location.id);
   const save = useSaveAvailability(location.id);
   return (
@@ -31,22 +36,56 @@ export function AvailabilityModal({ location, onClose }: { location: LocationLis
           {schedule.isError && <div className="modal-body"><div className="inline-alert inline-alert-error" role="alert">
             {availabilityError(schedule.error)}
           </div></div>}
-          <AvailabilityForm initial={schedule.data!} save={save} onClose={onClose} />
+          <AvailabilityForm initial={schedule.data!} save={save} onClose={onClose} onReady={onReady} />
         </>
       )}
     </Modal>
   );
 }
 
-function AvailabilityForm({ initial, save, onClose }: {
+function AvailabilityForm({ initial, save, onClose, onReady }: {
   initial: AvailabilityResponse;
   save: ReturnType<typeof useSaveAvailability>;
   onClose: () => void;
+  onReady?: () => void;
 }) {
   const [days, setDays] = useState(() => editableWeek(initial.days));
   const [timezone, setTimezone] = useState(initial.timezone);
   const [errors, setErrors] = useState<Record<string, string[]>>({});
   const [saved, setSaved] = useState(false);
+  const [expandedDays, setExpandedDays] = useState(new Set<number>());
+  const [bulkIntervals, setBulkIntervals] = useState<AvailabilityInterval[] | null>(null);
+  const form = useRef<HTMLFormElement>(null);
+  const bulkToggle = useRef<HTMLButtonElement>(null);
+  const saveButton = useRef<HTMLButtonElement>(null);
+  const dayPanelId = useId();
+  const bulkPanelId = `${dayPanelId}-bulk`;
+  const hasHours = hasAvailability(days);
+  const saveLabel = onReady && hasHours ? 'Zapisz i wróć do zlecenia' : 'Zapisz dostępność';
+
+  useEffect(() => {
+    if (Object.keys(errors).length > 0) {
+      form.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
+    }
+  }, [errors]);
+
+  function showErrors(validation: Record<string, string[]>) {
+    setErrors(validation);
+    const dayIndexes = Object.keys(validation).flatMap((path) => {
+      const match = /^days\[(\d+)\]/.exec(path);
+      return match ? [Number(match[1])] : [];
+    });
+    if (dayIndexes.length > 0) setExpandedDays((open) => new Set([...open, ...dayIndexes]));
+  }
+
+  function toggleDay(dayIndex: number) {
+    setExpandedDays((open) => {
+      const next = new Set(open);
+      if (next.has(dayIndex)) next.delete(dayIndex);
+      else next.add(dayIndex);
+      return next;
+    });
+  }
 
   function change(index: number, update: (day: AvailabilityDay) => AvailabilityDay) {
     setDays((current) => current.map((day, i) => i === index ? update(day) : day));
@@ -55,16 +94,41 @@ function AvailabilityForm({ initial, save, onClose }: {
     save.reset();
   }
 
+  function cancelBulkEdit() {
+    setBulkIntervals(null);
+    bulkToggle.current?.focus();
+  }
+
+  function applyBulkEdit(selectedDays: number[], intervals: AvailabilityInterval[]) {
+    const updated = days.map((day) => selectedDays.includes(day.dayOfWeek)
+      ? { ...day, intervals: intervals.map((interval) => ({ ...interval })) }
+      : day);
+    const validation = validateAvailability(updated);
+    setDays(updated);
+    setSaved(false);
+    save.reset();
+    setBulkIntervals(null);
+    showErrors(validation);
+    if (Object.keys(validation).length === 0) requestAnimationFrame(() => saveButton.current?.focus());
+  }
+
   function submit(event: FormEvent) {
     event.preventDefault();
-    if (save.isPending) return;
+    if (save.isPending || bulkIntervals) return;
     setSaved(false);
     const validation = validateAvailability(days);
-    setErrors(validation);
-    if (Object.keys(validation).length) return;
+    if (Object.keys(validation).length) {
+      showErrors(validation);
+      return;
+    }
+    setErrors({});
     const request = availabilityRequest(days);
     save.mutate(request, {
       onSuccess: (response) => {
+        if (onReady && hasAvailability(response.days)) {
+          onReady();
+          return;
+        }
         setDays(editableWeek(response.days));
         setTimezone(response.timezone);
         setErrors({});
@@ -78,79 +142,89 @@ function AvailabilityForm({ initial, save, onClose }: {
           const day = match ? request.days[Number(match[1])] : undefined;
           mapped[day ? path.replace(/^days\[\d+\]/, `days[${day.dayOfWeek - 1}]`) : path] = messages;
         }
-        setErrors(mapped);
+        showErrors(mapped);
       },
     });
   }
 
   return (
-    <form onSubmit={submit} noValidate>
+    <form ref={form} onSubmit={submit} noValidate>
       <div className="modal-body availability-body" aria-busy={save.isPending}>
-        <p>Strefa czasowa lokalizacji: <strong>{timezone}</strong></p>
-        <p className="muted">Format HH:mm. Koniec wcześniejszy niż początek oznacza następny dzień. Pełna doba: 00:00–24:00.</p>
+        <p className="field-hint">Strefa czasowa: <strong>{timezone}</strong>. Pełna doba to 00:00–24:00. Wcześniejsza godzina końca oznacza następny dzień.</p>
+        {!hasHours && <p className="muted">Brak dostępności w całym tygodniu.</p>}
         {saved && <div className="inline-alert inline-alert-info" role="status">Zapisano dostępność lokalizacji.</div>}
-        {save.isError && <div className="inline-alert inline-alert-error" role="alert">{availabilityError(save.error)}</div>}
+        {save.isError && Object.keys(errors).length === 0 && (
+          <div className="inline-alert inline-alert-error" role="alert">{availabilityError(save.error)}</div>
+        )}
         {Object.keys(errors).length > 0 && (
           <div className="inline-alert inline-alert-error" role="alert">
             <div>Popraw harmonogram przed zapisem.
-              {Object.entries(errors).filter(([path]) => !/^days\[\d+\]\.intervals\[\d+\]\.(from|to)$/.test(path))
+              {Object.entries(errors).filter(([path]) => !/^days\[\d+\]/.test(path))
                 .map(([path, messages]) => <p key={path}>{messages.join(' ')}</p>)}
             </div>
           </div>
         )}
         <fieldset className="availability-fields" disabled={save.isPending}>
           <legend className="sr-only">Tygodniowy harmonogram</legend>
-          <button type="button" className="btn btn-secondary btn-sm" onClick={() => {
-            setDays(editableWeek([])); setErrors({}); setSaved(false); save.reset();
-          }}>Zamknij cały tydzień</button>
-          {days.map((day, dayIndex) => (
-            <fieldset className="availability-day" key={day.dayOfWeek}>
-              <legend>{WEEKDAYS[dayIndex]}</legend>
-              {day.intervals.length === 0 && <p className="muted">Zamknięte</p>}
-              {day.intervals.map((interval, index) => (
-                <div className="availability-interval" key={index}>
-                  {(['from', 'to'] as const).map((endpoint) => (
-                    <Field key={endpoint} label={endpoint === 'from' ? 'Od' : 'Do'}
-                      aria-label={`${WEEKDAYS[dayIndex]}, przedział ${index + 1}, ${endpoint === 'from' ? 'od' : 'do'}`}
-                      name={`days[${dayIndex}].intervals[${index}].${endpoint}`} value={interval[endpoint]}
-                      onChange={(value) => change(dayIndex, (current) => ({ ...current,
-                        intervals: current.intervals.map((item, i) => i === index ? { ...item, [endpoint]: value } : item),
-                      }))} errors={errors[`days[${dayIndex}].intervals[${index}].${endpoint}`]}
-                      required placeholder={endpoint === 'from' ? '08:00' : '16:00'} />
-                  ))}
-                  <button type="button" className="btn-icon btn-icon-danger"
-                    aria-label={`Usuń przedział ${index + 1}: ${WEEKDAYS[dayIndex]}`}
-                    onClick={() => change(dayIndex, (current) => ({ ...current, intervals: current.intervals.filter((_, i) => i !== index) }))}>
-                    <Trash2 size={16} aria-hidden />
+          <button ref={bulkToggle} type="button" className="btn btn-secondary btn-sm availability-bulk-toggle"
+            aria-expanded={bulkIntervals !== null} aria-controls={bulkIntervals ? bulkPanelId : undefined}
+            onClick={() => {
+              if (bulkIntervals) cancelBulkEdit();
+              else setBulkIntervals([{ ...DEFAULT_AVAILABILITY_INTERVAL }]);
+            }}>
+            <CalendarDays size={16} aria-hidden /> Ustaw godziny dla wielu dni
+          </button>
+          {bulkIntervals && <AvailabilityBulkEditor id={bulkPanelId} days={days} initialIntervals={bulkIntervals}
+            onApply={applyBulkEdit} onCancel={cancelBulkEdit} />}
+          {days.map((day, dayIndex) => {
+            const dayName = WEEKDAYS[dayIndex];
+            const expanded = expandedDays.has(dayIndex);
+            const panelId = `${dayPanelId}-${dayIndex}`;
+            const path = `days[${dayIndex}]`;
+            const dayErrors = Object.entries(errors).filter(([field]) =>
+              field.startsWith(path) && !/\.intervals\[\d+\]\.(from|to)$/.test(field));
+            const hours = day.intervals.slice(0, 2).map(({ from, to }) =>
+              `${from || '…'}–${to || '…'}${from && to && to < from ? ' (+1 dzień)' : ''}`).join(', ');
+            const remaining = day.intervals.length - 2;
+            return (
+              <section className="availability-day" key={day.dayOfWeek}>
+                <h3>
+                  <button type="button" className="availability-day-toggle" aria-labelledby={`${panelId}-name`}
+                    aria-describedby={`${panelId}-hours`} aria-expanded={expanded} aria-controls={panelId}
+                    onClick={() => toggleDay(dayIndex)}>
+                    <span id={`${panelId}-name`}>{dayName}</span>
+                    <span id={`${panelId}-hours`} className="availability-day-hours muted">
+                      {hours || 'Brak godzin'}{remaining > 0 && ` i ${remaining} więcej`}
+                    </span>
+                    <ChevronDown size={16} aria-hidden />
                   </button>
+                </h3>
+                <div id={panelId} className="availability-day-panel" hidden={!expanded}>
+                  {dayErrors.map(([field, messages]) => <p className="field-error" key={field}>{messages.join(' ')}</p>)}
+                  {expanded && <AvailabilityIntervals intervals={day.intervals} label={dayName} path={path} errors={errors}
+                    onChange={(intervals) => change(dayIndex, (current) => ({ ...current, intervals }))}
+                    onCopy={!bulkIntervals && day.intervals.length > 0 ? () => setBulkIntervals(day.intervals) : undefined} />}
                 </div>
-              ))}
-              <button type="button" className="btn btn-secondary btn-sm" disabled={day.intervals.length >= 100}
-                aria-label={`Dodaj przedział: ${WEEKDAYS[dayIndex]}`}
-                onClick={() => change(dayIndex, (current) => ({ ...current, intervals: [...current.intervals, { from: '', to: '' }] }))}>
-                <Plus size={14} aria-hidden /> Dodaj przedział
-              </button>
-              {day.intervals.length >= 100 && <p className="field-hint">Osiągnięto limit 100 przedziałów.</p>}
-            </fieldset>
-          ))}
+              </section>
+            );
+          })}
+          <button type="button" className="btn btn-secondary btn-sm availability-clear" disabled={!hasHours}
+            onClick={() => {
+              setDays(editableWeek([]));
+              setExpandedDays(new Set());
+              setErrors({});
+              setSaved(false);
+              save.reset();
+            }}>
+            Wyczyść godziny tygodnia
+          </button>
         </fieldset>
-        <section className="availability-summary" aria-label="Podsumowanie harmonogramu">
-          <h3>Podsumowanie {saved ? 'zapisanego harmonogramu' : 'harmonogramu'}</h3>
-          <p>Strefa czasowa: {timezone}</p>
-          {days.every((day) => day.intervals.length === 0) && <p>Brak dostępności w całym tygodniu.</p>}
-          <dl>{days.map((day, index) => (
-            <div key={day.dayOfWeek}><dt>{WEEKDAYS[index]}</dt>
-              <dd>{day.intervals.length ? day.intervals.map(({ from, to }) =>
-                `${from || '…'}–${to || '…'}${to && from && to < from ? ' (następny dzień)' : ''}`).join(', ') : 'Zamknięte'}</dd>
-            </div>
-          ))}</dl>
-        </section>
       </div>
-      <footer className="modal-footer">
+      <footer className="modal-footer availability-footer">
         <button type="button" className="btn btn-secondary" onClick={onClose} disabled={save.isPending}>Zamknij</button>
-        <button type="submit" className="btn btn-primary" disabled={save.isPending}>
+        <button ref={saveButton} type="submit" className="btn btn-primary" disabled={save.isPending || bulkIntervals !== null}>
           {save.isPending && <Loader2 size={14} className="spin" aria-hidden />}
-          {save.isPending ? 'Zapisywanie…' : 'Zapisz dostępność'}
+          {save.isPending ? 'Zapisywanie…' : saveLabel}
         </button>
       </footer>
     </form>

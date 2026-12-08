@@ -1,9 +1,13 @@
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ApiError, PAGE_SIZE, api } from './api';
 import type {
+  VisitStaffingRequest,
+  VisitTimeRange,
+  OrderAssignmentRequest,
   AvailabilityRequest,
   LocationRequest,
   PasswordChangeRequest,
+  ReportDraftRequest,
   ServiceBranchRequest,
   ServiceObjectRequest,
   ServiceOrderRequest,
@@ -12,6 +16,7 @@ import type {
   TechnicianPasswordRequest,
   TechnicianServiceOrderResponse,
   TechnicianUpdateRequest,
+  VisitAction,
 } from './types';
 
 export const queryKeys = {
@@ -29,15 +34,23 @@ export const queryKeys = {
   serviceObject: (id: string) => ['service-objects', 'detail', id] as const,
   serviceOrders: ['service-orders'] as const,
   serviceOrderList: (statuses: string[]) => ['service-orders', 'list', statuses.join(',')] as const,
+  companyOrderList: (status?: string) => ['service-orders', 'company', status ?? 'all'] as const,
+  orderAssignment: (id: string) => ['service-orders', 'assignment', id] as const,
+  orderVisits: (id: string) => ['service-orders', 'visits', id] as const,
+  visitCandidates: (id: string) => ['service-orders', 'visit-candidates', id] as const,
+  serviceReport: (id: string) => ['service-orders', 'report', id] as const,
   serviceOrder: (id: string) => ['service-orders', 'detail', id] as const,
   technicianOrderList: (userId: string) => ['technician-orders', userId, 'list'] as const,
   technicianOrder: (userId: string, id: string) => ['technician-orders', userId, 'detail', id] as const,
+  serviceVisits: (userId: string, orderId: string) => ['service-visits', userId, orderId] as const,
+  technicianServiceReport: (userId: string, orderId: string) => ['service-report', userId, orderId] as const,
   companySummary: ['companies', 'me', 'summary'] as const,
   branches: ['branches'] as const,
   branchList: ['branches', 'list'] as const,
   allBranches: ['branches', 'all'] as const,
   branch: (id: string) => ['branches', 'detail', id] as const,
   technicians: ['technicians'] as const,
+  allTechnicians: ['technicians', 'all'] as const,
   technicianList: (branchId?: string) => ['technicians', 'list', branchId ?? 'all'] as const,
   technician: (id: string) => ['technicians', 'detail', id] as const,
 };
@@ -91,10 +104,11 @@ export function useLocation(id: string | undefined) {
   });
 }
 
-export function useAvailability(id: string) {
+export function useAvailability(id: string, enabled = true) {
   return useQuery({
     queryKey: queryKeys.availability(id),
     queryFn: () => api.getAvailability(id),
+    enabled,
     refetchOnWindowFocus: false,
   });
 }
@@ -180,6 +194,97 @@ export function useServiceOrderList(statuses: string[]) {
   });
 }
 
+export function useCompanyServiceOrderList(status: string | undefined) {
+  return useInfiniteQuery({
+    queryKey: queryKeys.companyOrderList(status),
+    queryFn: ({ pageParam }) => api.listCompanyServiceOrders(pageParam, status),
+    initialPageParam: 0,
+    getNextPageParam: nextPage,
+  });
+}
+
+export function useOrderAssignment(id: string, enabled = true) {
+  return useQuery({
+    queryKey: queryKeys.orderAssignment(id),
+    queryFn: () => api.getOrderAssignment(id),
+    enabled,
+  });
+}
+
+export function useSaveOrderAssignment(id: string) {
+  const queryClient = useQueryClient();
+  const refreshOrder = () =>
+    queryClient.invalidateQueries({
+      queryKey: queryKeys.serviceOrders,
+      predicate: (query) => query.queryKey[1] !== 'assignment' || query.queryKey[2] === id,
+    });
+  return useMutation({
+    mutationFn: (data: OrderAssignmentRequest) => api.saveOrderAssignment(id, data),
+    onSuccess: (saved) => {
+      queryClient.setQueryData(queryKeys.orderAssignment(id), saved);
+      void queryClient.invalidateQueries({
+        queryKey: queryKeys.serviceOrders,
+        predicate: (query) => query.queryKey[1] !== 'assignment',
+      });
+    },
+    onError: (error) => {
+      if (error instanceof ApiError && (error.status === 404 || error.status === 409)) void refreshOrder();
+    },
+  });
+}
+
+export function useOrderVisits(id: string) {
+  return useQuery({ queryKey: queryKeys.orderVisits(id), queryFn: () => api.getOrderVisits(id) });
+}
+
+export function useVisitCandidates(id: string) {
+  return useQuery({ queryKey: queryKeys.visitCandidates(id), queryFn: () => api.getVisitCandidates(id) });
+}
+
+function useOrderMutation<T>(mutationFn: (variables: T) => Promise<unknown>) {
+  const queryClient = useQueryClient();
+  const refresh = () => queryClient.invalidateQueries({ queryKey: queryKeys.serviceOrders });
+  return useMutation({
+    mutationFn,
+    onSuccess: refresh,
+    onError: (error) => {
+      if (error instanceof ApiError && (error.status === 404 || error.status === 409)) void refresh();
+    },
+  });
+}
+
+export function useSaveVisitStaffing(orderId: string) {
+  return useOrderMutation(({ visitId, data }: { visitId?: string; data: VisitStaffingRequest }) =>
+    visitId ? api.updateVisitStaffing(orderId, visitId, data) : api.createVisit(orderId, data));
+}
+
+export function useCancelVisit(orderId: string) {
+  return useOrderMutation((visitId: string) => api.cancelVisit(orderId, visitId));
+}
+
+export function useRespondToProposal(orderId: string) {
+  return useOrderMutation(({ visitId, proposalId, action, range }: {
+    visitId: string;
+    proposalId: string;
+    action: 'accept' | 'reject' | 'counter';
+    range?: VisitTimeRange;
+  }) => action === 'counter'
+    ? api.counterProposal(orderId, visitId, proposalId, range!)
+    : api.respondToProposal(orderId, visitId, proposalId, action));
+}
+
+export function useServiceReport(id: string, enabled: boolean) {
+  return useQuery({ queryKey: queryKeys.serviceReport(id), queryFn: () => api.getServiceReport(id), enabled });
+}
+
+export function useEndServiceOrder(orderId: string) {
+  return useOrderMutation((action: 'cancel' | 'close') => api.endServiceOrder(orderId, action));
+}
+
+export function useAllTechnicians() {
+  return useQuery({ queryKey: queryKeys.allTechnicians, queryFn: api.allTechnicians });
+}
+
 export function useTechnicianServiceOrderList(userId: string) {
   return useInfiniteQuery({
     queryKey: queryKeys.technicianOrderList(userId),
@@ -194,6 +299,79 @@ export function useServiceOrder(id: string | undefined, technicianUserId?: strin
     queryKey: technicianUserId ? queryKeys.technicianOrder(technicianUserId, id ?? '') : queryKeys.serviceOrder(id ?? ''),
     queryFn: () => technicianUserId ? api.getTechnicianServiceOrder(id!) : api.getServiceOrder(id!),
     enabled: Boolean(id),
+  });
+}
+
+export function useServiceVisits(userId: string, orderId: string) {
+  return useQuery({
+    queryKey: queryKeys.serviceVisits(userId, orderId),
+    queryFn: () => api.getTechnicianServiceVisits(orderId),
+  });
+}
+
+export function useUpdateServiceVisit(userId: string, orderId: string) {
+  const queryClient = useQueryClient();
+  const refresh = () => Promise.all([
+    queryClient.invalidateQueries({ queryKey: queryKeys.serviceVisits(userId, orderId) }),
+    queryClient.invalidateQueries({ queryKey: queryKeys.technicianOrder(userId, orderId) }),
+    queryClient.invalidateQueries({ queryKey: queryKeys.technicianOrderList(userId) }),
+  ]);
+
+  return useMutation({
+    mutationFn: (action: VisitAction) => api.updateServiceVisit(orderId, action),
+    onSuccess: refresh,
+    onError: (error) => {
+      if (error instanceof ApiError && (error.status === 403 || error.status === 404 || error.status === 409)) {
+        return refresh();
+      }
+    },
+  });
+}
+
+export function useTechnicianServiceReport(userId: string, orderId: string) {
+  return useQuery({
+    queryKey: queryKeys.technicianServiceReport(userId, orderId),
+    queryFn: async () => {
+      try {
+        return await api.getTechnicianServiceReport(orderId);
+      } catch (error) {
+        if (isNotFound(error)) return null;
+        throw error;
+      }
+    },
+  });
+}
+
+type ReportUpdate =
+  | { action: 'save'; draft: ReportDraftRequest }
+  | { action: 'finalize'; draft?: ReportDraftRequest };
+
+export function useUpdateServiceReport(userId: string, orderId: string) {
+  const queryClient = useQueryClient();
+  const key = queryKeys.technicianServiceReport(userId, orderId);
+
+  return useMutation({
+    onMutate: () => queryClient.cancelQueries({ queryKey: key }),
+    mutationFn: async (update: ReportUpdate) => {
+      if (update.action === 'save') return api.saveReportDraft(orderId, update.draft);
+      if (update.draft) {
+        const savedDraft = await api.saveReportDraft(orderId, update.draft);
+        queryClient.setQueryData(key, savedDraft);
+      }
+      return api.finalizeReport(orderId);
+    },
+    onSuccess: async (report) => {
+      await queryClient.cancelQueries({ queryKey: key });
+      queryClient.setQueryData(key, report);
+    },
+    onError: (error) => {
+      if (error instanceof ApiError && (error.status === 403 || error.status === 404 || error.status === 409)) {
+        return Promise.all([
+          queryClient.invalidateQueries({ queryKey: key }),
+          queryClient.invalidateQueries({ queryKey: queryKeys.technicianOrder(userId, orderId) }),
+        ]);
+      }
+    },
   });
 }
 

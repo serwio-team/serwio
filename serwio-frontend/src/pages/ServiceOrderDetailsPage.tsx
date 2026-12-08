@@ -1,11 +1,23 @@
 import { ArrowLeft, SearchX, ShieldAlert } from 'lucide-react';
+import { Fragment } from 'react';
 import { Link, useOutletContext, useParams } from 'react-router-dom';
 import { ApiError, errorMessage } from '../api';
 import { EmptyState, ErrorState } from '../components/DataState';
+import { OrderAssignmentCard } from '../components/OrderAssignment';
+import { OrderOutcomeCard } from '../components/OrderOutcome';
+import { OrderVisitsCard } from '../components/OrderVisits';
 import { serviceOrderDescriptionLabel, serviceOrderTypeLabel } from '../components/ServiceOrderForm';
+import { ServiceWorkReport } from '../components/ServiceWorkReport';
 import { ServiceOrderStatusBadge } from '../components/StatusBadge';
+import { VisitScheduling } from '../components/VisitScheduling';
 import { useServiceOrder } from '../queries';
 import type { ServiceOrderResponse, TechnicianServiceOrderResponse, UserAccountResponse } from '../types';
+
+const BACK_LINKS: Record<string, { to: string; label: string }> = {
+  ASSET_OWNER: { to: '/orders', label: 'Zlecenia' },
+  SERVICE_COMPANY: { to: '/company/orders', label: 'Zlecenia' },
+  TECHNICIAN: { to: '/technician/orders', label: 'Moje zlecenia' },
+};
 
 const formatDate = (value: string) =>
   new Date(value).toLocaleString('pl-PL', { dateStyle: 'long', timeStyle: 'short' });
@@ -17,9 +29,10 @@ export function ServiceOrderDetailsPage() {
   const order = useServiceOrder(id, technician ? user.id : undefined);
   const data = order.data;
 
+  const back = BACK_LINKS[user.role] ?? BACK_LINKS.ASSET_OWNER;
   const backLink = (
-    <Link to={technician ? '/technician/orders' : '/orders'} className="back-link">
-      <ArrowLeft size={14} aria-hidden /> {technician ? 'Moje zlecenia' : 'Zlecenia'}
+    <Link to={back.to} className="back-link">
+      <ArrowLeft size={14} aria-hidden /> {back.label}
     </Link>
   );
 
@@ -58,15 +71,35 @@ export function ServiceOrderDetailsPage() {
         </div>
       </header>
 
-      {data ? <OrderDetails order={data} technician={technician} /> : <OrderDetailsSkeleton />}
+      {data ? <OrderDetails order={data} role={user.role} /> : <OrderDetailsSkeleton />}
+      {data && technician && (
+        <Fragment key={data.id}>
+          <VisitScheduling orderId={data.id} userId={user.id}
+            orderStatus={data.currentStatus} onRefreshOrder={() => void order.refetch()} />
+          <ServiceWorkReport orderId={data.id} userId={user.id} orderStatus={data.currentStatus}
+            orderType={data.orderType} coordinatorId={'coordinator' in data ? data.coordinator?.id : undefined} />
+        </Fragment>
+      )}
+      {data && !technician && 'reportFinalized' in data && <OrderOutcomeCard order={data} role={user.role} />}
+      {data && user.role === 'ASSET_OWNER' && (
+        <OrderVisitsCard orderId={data.id} orderStatus={data.currentStatus} role={user.role} />
+      )}
+      {data && user.role === 'SERVICE_COMPANY' && (
+        <>
+          <OrderAssignmentCard orderId={data.id} orderStatus={data.currentStatus} />
+          <OrderVisitsCard orderId={data.id} orderStatus={data.currentStatus} role={user.role} />
+        </>
+      )}
     </>
   );
 }
 
-function OrderDetails({ order, technician }: {
+function OrderDetails({ order, role }: {
   order: ServiceOrderResponse | TechnicianServiceOrderResponse;
-  technician: boolean;
+  role: string;
 }) {
+  const technician = role === 'TECHNICIAN';
+  const owner = role === 'ASSET_OWNER';
   const coordinatorName = 'coordinator' in order ? order.coordinator?.displayName.trim() : undefined;
   const closedAt = 'closedAt' in order ? order.closedAt : null;
 
@@ -88,9 +121,9 @@ function OrderDetails({ order, technician }: {
             <dd><ServiceOrderStatusBadge status={order.currentStatus} /></dd>
           </div>
           <div>
-            <dt>{technician ? 'Obiekt' : 'Urządzenie'}</dt>
+            <dt>{owner ? 'Urządzenie' : 'Obiekt'}</dt>
             <dd>
-              {technician ? order.serviceObjectName : (
+              {!owner ? order.serviceObjectName : (
                 <Link to={`/service-objects/${encodeURIComponent(order.serviceObjectId)}`} className="cell-link">
                   {order.serviceObjectName}
                 </Link>

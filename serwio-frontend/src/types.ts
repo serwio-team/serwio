@@ -239,3 +239,85 @@ export interface TechnicianServiceOrderResponse extends ServiceOrderListItemResp
   description: string;
   coordinator: { id: string; displayName: string } | null;
 }
+
+export interface OrderAssignmentRequest {
+  expectedVersion: number;
+  branchIds: string[];
+  technicianIds: string[];
+  coordinatorTechnicianId: string;
+}
+
+export interface OrderAssignmentResponse {
+  serviceOrderId: string;
+  status: string;
+  version: number;
+  branches: { id: string; name: string }[];
+  technicians: { id: string; displayName: string; branchId: string }[];
+  coordinatorTechnicianId: string | null;
+}
+
+export interface VisitTechnicianResponse {
+  id: string;
+  displayName: string;
+  branchId: string;
+}
+
+export interface VisitTimeRange {
+  startsAt: string;
+  endsAt: string;
+}
+
+export interface VisitProposalResponse extends VisitTimeRange {
+  id: string;
+  proposedBy: 'OWNER' | 'COORDINATOR';
+}
+
+export type VisitOutcome = 'COMPLETED' | 'REVISIT_REQUIRED';
+
+export interface ServiceVisitResponse {
+  id: string;
+  status: 'DRAFT' | 'CONFIRMED' | 'IN_PROGRESS' | 'COMPLETED' | 'CANCELLED';
+  coordinatorTechnicianId: string;
+  technicians: VisitTechnicianResponse[];
+  currentProposal: VisitProposalResponse | null;
+  startsAt: string | null;
+  endsAt: string | null;
+  startedAt: string | null;
+  completedAt: string | null;
+  outcome: VisitOutcome | null;
+}
+
+export interface ServiceVisitsResponse {
+  timezone: string;
+  availability: AvailabilityDay[];
+  visits: ServiceVisitResponse[];
+}
+
+export type VisitAction =
+  | { action: 'propose'; visitId: string; time: VisitTimeRange }
+  | { action: 'counter'; visitId: string; proposalId: string; time: VisitTimeRange }
+  | { action: 'accept' | 'reject'; visitId: string; proposalId: string }
+  | { action: 'start'; visitId: string }
+  | { action: 'complete'; visitId: string; outcome: VisitOutcome };
+
+export interface VisitStaffingRequest {
+  technicianIds: string[];
+  coordinatorTechnicianId: string;
+}
+
+export interface ReportDraftRequest {
+  actionsDone: string | null;
+  diagnosis: string | null;
+  resolution: string | null;
+  usedMaterials: string | null;
+  recommendations: string | null;
+}
+
+export interface ServiceReportResponse extends ReportDraftRequest {
+  id: string;
+  serviceOrderId: string;
+  authorTechnicianId: string;
+  createdAt: string;
+  updatedAt: string;
+  finalizedAt: string | null;
+}

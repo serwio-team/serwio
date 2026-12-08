@@ -67,13 +67,17 @@ class LocationApiTest extends OrderApiFixture {
                 .andExpect(jsonPath("$.days[0].intervals[0].to").value("24:00"))
                 .andExpect(jsonPath("$.days[1].intervals[0].to").value("03:00"));
 
-        for (var invalid : List.of(
-                List.of(day(7, "22:00", "03:00"), day(1, "02:00", "04:00")),
-                List.of(day(1, "10:00", "12:00"), day(1, "13:00", "16:00")),
-                List.of(day(2, "11:00", "11:00")),
-                List.of(day(5, "24:00", "05:00")))) {
-            writeAvailability(session, path, Map.of("days", invalid)).andExpect(status().isBadRequest());
-        }
+        var overnightOverlap = Map.of("days", List.of(day(7, "22:00", "03:00"), day(1, "02:00", "04:00")));
+        writeAvailability(session, path, overnightOverlap).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errors['days[0].intervals[0].from'][0]").exists())
+                .andExpect(jsonPath("$.errors['days[1].intervals[0].from'][0]").exists());
+        var repeatedDay = Map.of("days", List.of(day(1, "10:00", "12:00"), day(1, "13:00", "16:00")));
+        writeAvailability(session, path, repeatedDay).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errors['days[1].dayOfWeek'][0]").exists());
+        writeAvailability(session, path, Map.of("days", List.of(day(2, "11:00", "11:00"))))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.errors['days[0].intervals[0].to'][0]").exists());
+        writeAvailability(session, path, Map.of("days", List.of(day(5, "24:00", "05:00"))))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.errors['days[0].intervals[0].from'][0]").exists());
         writeAvailability(other, path, valid).andExpect(status().isNotFound());
         mvc.perform(get(path).session(other)).andExpect(status().isNotFound());
         mvc.perform(get(path).session(login(companyA))).andExpect(status().isForbidden());

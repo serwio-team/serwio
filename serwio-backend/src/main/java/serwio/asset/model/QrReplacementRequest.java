@@ -9,6 +9,7 @@ import jakarta.persistence.Id;
 import jakarta.persistence.Index;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
+import jakarta.persistence.OneToOne;
 import jakarta.persistence.Table;
 import jakarta.validation.constraints.Size;
 import java.time.OffsetDateTime;
@@ -47,11 +48,20 @@ public class QrReplacementRequest {
 
     private OffsetDateTime closedAt;
 
+    @OneToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "replacement_code_id")
+    private ServiceObjectQrCode replacementCode;
+
     public QrReplacementRequest(ServiceObject serviceObject, UserAccount requestedByUser, String description,
                                 OffsetDateTime requestedAt) {
         this.serviceObject = serviceObject;
         this.requestedByUser = requestedByUser;
         this.description = description;
         this.requestedAt = requestedAt;
+    }
+
+    public void close(ServiceObjectQrCode replacement, OffsetDateTime now) {
+        replacementCode = replacement;
+        closedAt = now;
     }
 }

@@ -30,6 +30,12 @@ Przed wygenerowaniem kodu `generated` ma wartość `false`, a `generatedAt` przy
 
 `201` zawiera identyfikatory prośby, urządzenia i autora, opis oraz datę zgłoszenia. `closedAt` ma wartość `null` dla otwartej prośby. `409` z kodem `QR_REPLACEMENT_ALREADY_REQUESTED` wskazuje, że prośba jest już otwarta. `QR_CODE_NOT_GENERATED` oznacza, że urządzenie nie ma kodu do wymiany. Obce lub nieaktywne urządzenie daje `404`.
 
+## Wymiana kodu przez serwisanta
+
+`POST /api/qr-codes/{publicId}/replace` przyjmuje aktualny identyfikator kodu i wymaga tokenu CSRF. Może go wywołać serwisant z aktualnym dostępem do zlecenia, który jest w obsadzie wizyty `DRAFT`, `CONFIRMED` lub `IN_PROGRESS`. Otwarta prośba właściciela jest opcjonalna.
+
+`200` zwraca nowy `publicId` i `qrCode`. Backend w jednej transakcji zapisuje nowy kod, unieważnia stary i zamyka otwartą prośbę. W zamkniętej prośbie `replacementPublicId` wskazuje nowy kod. Nowy kod wymaga odrębnego potwierdzenia naklejenia przez `POST /api/qr-codes/{publicId}/confirm`. Powtórne żądanie z identyfikatorem wymienionego kodu zwraca `404`.
+
 ## Dane etykiety do druku
 
 `GET /api/service-orders/{id}` zwraca `qrLabel` firmie serwisowej obsługującej zlecenie i serwisantowi z aktualnym dostępem przez przydział osobisty lub oddział. Jeśli kod jeszcze nie powstał, `qrLabel` ma wartość `null`. Właściciel obiektu i serwisant z dostępem wyłącznie do zamkniętego zlecenia otrzymują `qrLabel: null`.

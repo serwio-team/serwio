@@ -51,6 +51,11 @@ public interface ServiceOrderRepository extends JpaRepository<ServiceOrder, UUID
                         or (o.currentStatus = 'IN_PROGRESS' and visitMember.visit.status = 'IN_PROGRESS')
                     ))
             """;
+    String QR_REPLACEMENT_ACCESS = TECHNICIAN_ACCESS + " and " + """
+            exists (select 1 from VisitTechnician visitMember
+                where visitMember.visit.serviceOrder = o and visitMember.technician.user.id = :userId
+                    and visitMember.visit.status in ('DRAFT', 'CONFIRMED', 'IN_PROGRESS'))
+            """;
 
     @Query("select t from Technician t, ServiceOrder o where o.id = :orderId and "
             + ELIGIBLE_TECHNICIAN + " order by t.displayName, t.id")
@@ -81,6 +86,13 @@ public interface ServiceOrderRepository extends JpaRepository<ServiceOrder, UUID
 
     @Query("select count(o) > 0 from ServiceOrder o where o.id = :orderId and " + QR_CONFIRMATION_ACCESS)
     boolean canConfirmQrForOrder(UUID orderId, UUID userId);
+
+    @Query("select o.id from ServiceOrder o where o.serviceObject.id = :objectId and "
+            + QR_REPLACEMENT_ACCESS + " order by o.id")
+    List<UUID> findOrdersForQrReplacement(UUID objectId, UUID userId);
+
+    @Query("select count(o) > 0 from ServiceOrder o where o.id = :orderId and " + QR_REPLACEMENT_ACCESS)
+    boolean canReplaceQrForOrder(UUID orderId, UUID userId);
 
     Optional<ServiceOrder> findByIdAndServiceObjectLocationAssetOwnerUserId(UUID id, UUID userId);
     Optional<ServiceOrder> findByIdAndServiceCompanyUserId(UUID id, UUID userId);

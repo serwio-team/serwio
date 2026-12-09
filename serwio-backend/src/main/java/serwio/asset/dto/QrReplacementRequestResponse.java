@@ -10,11 +10,13 @@ public record QrReplacementRequestResponse(
         UUID requestedByUserId,
         String description,
         OffsetDateTime requestedAt,
-        OffsetDateTime closedAt
+        OffsetDateTime closedAt,
+        UUID replacementPublicId
 ) {
     public static QrReplacementRequestResponse from(QrReplacementRequest request) {
+        var replacement = request.getReplacementCode();
         return new QrReplacementRequestResponse(request.getId(), request.getServiceObject().getId(),
                 request.getRequestedByUser().getId(), request.getDescription(), request.getRequestedAt(),
-                request.getClosedAt());
+                request.getClosedAt(), replacement == null ? null : replacement.getPublicId());
     }
 }

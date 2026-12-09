@@ -9,6 +9,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 import serwio.asset.dto.QrCodeResolutionResponse;
 import serwio.asset.dto.QrCodeStatusResponse;
+import serwio.asset.dto.QrReplacementResponse;
 import serwio.asset.service.QrCodeScanService;
 import serwio.asset.service.ServiceObjectQrCodeService;
 
@@ -27,5 +28,10 @@ public class QrCodeController {
     @PostMapping("/{publicId}/confirm")
     public QrCodeStatusResponse confirmApplication(@PathVariable UUID publicId) {
         return qrCodes.confirmApplication(publicId);
+    }
+
+    @PostMapping("/{publicId}/replace")
+    public QrReplacementResponse replace(@PathVariable UUID publicId) {
+        return qrCodes.replace(publicId);
     }
 }

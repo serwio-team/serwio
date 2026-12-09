@@ -46,4 +46,30 @@ Odpowiedź zawiera identyfikator, nazwę, typ, producenta, model i numer seryjny
 }
 ```
 
-Do kodu QR zakoduj adres aplikacji uzupełniony o `path`. Nazwę obiektu i lokalizację umieść jako tekst na etykiecie. Trasa aplikacji `/o/{publicId}` służy do obsługi skanu w kolejnym zadaniu.
+Do kodu QR zakoduj adres aplikacji uzupełniony o `path`. Nazwę obiektu i lokalizację umieść jako tekst na etykiecie.
+
+## Rozpoznawanie zeskanowanego kodu
+
+`GET /api/qr-codes/{publicId}` wymaga zalogowania. Obsługa trasy aplikacji `/o/{publicId}` wywołuje ten endpoint i używa `target` do wyboru widoku.
+
+| Odpowiedź | Zachowanie aplikacji |
+|---|---|
+| `200` z `status: ACTIVE` i `target: OWNER_DEVICE` | Właściciel otwiera swój widok urządzenia według `serviceObjectId`. |
+| `200` z `status: ACTIVE` i `target: DEVICE_PANEL` | Firma serwisowa powiązana ze zleceniem obiektu lub serwisant z dostępem przez zlecenie otwiera panel urządzenia według `serviceObjectId`. |
+| `200` z `status: REVOKED` | Użytkownik uprawniony do obiektu widzi informację, że kod jest nieaktualny. `target` i `serviceObjectId` mają wartość `null`. |
+| `404` | Aplikacja wyświetla wspólny komunikat dla kodu nieznanego, obiektu nieaktywnego i użytkownika bez dostępu. Odpowiedź nie zawiera danych obiektu. |
+| `401` | Aplikacja prosi o zalogowanie i po nim otwiera ponownie ścieżkę z kodu. |
+
+
+## Potwierdzanie naklejenia
+
+Dla aktywnego kodu odpowiedź skanu zawiera `serviceObjectName`. Pokaż komunikat z nazwą i przyciskiem „Potwierdzam” tylko wtedy, gdy `canConfirmApplication` ma wartość `true`. Po zapisaniu potwierdzenia flaga ma wartość `false`. Dla nieaktualnego kodu nazwa ma wartość `null`, a flaga `false`.
+
+`POST /api/qr-codes/{publicId}/confirm` wymaga sesji serwisanta i tokenu CSRF. Potwierdzenie może zapisać wykonawca wizyty w stanie `CONFIRMED` lub `IN_PROGRESS`, który ma aktualny dostęp do aktywnego zlecenia tego obiektu. Uprawnienie dotyczy wszystkich wykonawców danej wizyty.
+
+`200` zwraca bieżący `QrCodeStatusResponse` z `confirmed: true` oraz czasem i autorem potwierdzenia. Jeżeli uprawniony serwisant ponowi żądanie, odpowiedź zawiera pierwotny zapis. `404` oznacza, że kod jest niedostępny do potwierdzenia. Dotyczy to również nieaktualnych kodów i braku odpowiedniej wizyty. `403` obejmuje niedozwoloną rolę lub brak tokenu CSRF.
+
+
+## Ostrzeżenie na liście zleceń
+
+W odpowiedzi `GET /api/service-orders` dla firmy serwisowej `qrUnconfirmed` ma wartość `true`, gdy aktywny kod wymaga potwierdzenia naklejenia. Po potwierdzeniu albo przy braku aktywnego kodu ma wartość `false`. Flaga jest przeznaczona dla listy firmy serwisowej i można na jej podstawie pokazać ostrzeżenie „Kod niepotwierdzony”. Serwisant może zakończyć wizytę, gdy ostrzeżenie jest nadal aktywne.

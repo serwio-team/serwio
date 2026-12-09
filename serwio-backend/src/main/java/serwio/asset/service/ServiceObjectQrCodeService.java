@@ -1,7 +1,13 @@
 package serwio.asset.service;
 
 import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
+import java.time.temporal.ChronoUnit;
+import java.util.Collection;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
@@ -11,6 +17,10 @@ import serwio.asset.dto.QrCodeStatusResponse;
 import serwio.asset.model.ServiceObject;
 import serwio.asset.model.ServiceObjectQrCode;
 import serwio.asset.repository.ServiceObjectQrCodeRepository;
+import serwio.asset.repository.ServiceObjectRepository;
+import serwio.exception.ResourceNotFoundException;
+import serwio.order.repository.ServiceOrderRepository;
+import serwio.security.CurrentUser;
 import serwio.technician.model.Technician;
 import serwio.technician.repository.TechnicianRepository;
 
@@ -18,7 +28,10 @@ import serwio.technician.repository.TechnicianRepository;
 @RequiredArgsConstructor
 public class ServiceObjectQrCodeService {
     private final ServiceObjectQrCodeRepository qrCodes;
+    private final ServiceObjectRepository objects;
+    private final ServiceOrderRepository orders;
     private final TechnicianRepository technicians;
+    private final CurrentUser currentUser;
 
     @Transactional(readOnly = true)
     public QrCodeStatusResponse status(ServiceObject object) {
@@ -27,6 +40,10 @@ public class ServiceObjectQrCodeService {
             return new QrCodeStatusResponse(false, null, false, null, null, null);
         }
         var code = qrCodes.findByPublicId(object.getPublicId()).orElse(null);
+        return status(generatedAt, code);
+    }
+
+    private QrCodeStatusResponse status(OffsetDateTime generatedAt, ServiceObjectQrCode code) {
         if (code == null || code.getConfirmedAt() == null) {
             return new QrCodeStatusResponse(true, generatedAt, false, null, null, null);
         }
@@ -36,6 +53,55 @@ public class ServiceObjectQrCodeService {
                 .map(Technician::getDisplayName)
                 .orElse(null);
         return new QrCodeStatusResponse(true, generatedAt, true, code.getConfirmedAt(), confirmedById, confirmedByName);
+    }
+
+    @Transactional(readOnly = true)
+    public Set<UUID> unconfirmedPublicIds(Collection<ServiceObject> serviceObjects) {
+        var unconfirmed = serviceObjects.stream()
+                .filter(object -> object.getPublicId() != null && object.getQrGeneratedAt() != null)
+                .map(ServiceObject::getPublicId)
+                .collect(Collectors.toCollection(HashSet::new));
+        if (!unconfirmed.isEmpty()) {
+            unconfirmed.removeAll(qrCodes.findPublicIdsNotRequiringConfirmation(
+                    unconfirmed, ServiceObjectQrCode.Status.REVOKED));
+        }
+        return unconfirmed;
+    }
+
+    @Transactional
+    public QrCodeStatusResponse confirmApplication(UUID publicId) {
+        var userId = currentUser.id();
+        var object = objects.findForUpdateByPublicIdAndActiveTrueAndQrGeneratedAtIsNotNull(publicId)
+                .orElseThrow(ServiceObjectQrCodeService::unavailableForConfirmation);
+        requireActiveVisit(object.getId(), userId);
+
+        var code = qrCodes.findByPublicId(publicId)
+                .orElseGet(() -> saveActiveCode(object, publicId, object.getQrGeneratedAt(), null));
+        if (code.getStatus() != ServiceObjectQrCode.Status.ACTIVE || !object.getId().equals(code.getServiceObject().getId())) {
+            throw unavailableForConfirmation();
+        }
+        if (code.getConfirmedAt() == null) {
+            var technician = technicians.findByUserId(userId)
+                    .orElseThrow(ServiceObjectQrCodeService::unavailableForConfirmation);
+            code.setConfirmedByUser(technician.getUser());
+            code.setConfirmedAt(OffsetDateTime.now(ZoneOffset.UTC).truncatedTo(ChronoUnit.MICROS));
+        }
+        return status(object.getQrGeneratedAt(), code);
+    }
+
+    private void requireActiveVisit(UUID objectId, UUID userId) {
+        for (var orderId : orders.findOrdersForQrConfirmation(objectId, userId)) {
+            // Zmiany wizyty również blokują zlecenie. Po uzyskaniu blokady sprawdź stan ponownie.
+            if (orders.findForUpdateByIdForTechnician(orderId, userId).isPresent()
+                    && orders.canConfirmQrForOrder(orderId, userId)) {
+                return;
+            }
+        }
+        throw unavailableForConfirmation();
+    }
+
+    private static ResourceNotFoundException unavailableForConfirmation() {
+        return new ResourceNotFoundException("Nie znaleziono kodu QR dostępnego do potwierdzenia.");
     }
 
     @Transactional(propagation = Propagation.MANDATORY)
@@ -58,13 +124,14 @@ public class ServiceObjectQrCodeService {
         object.setQrGeneratedAt(now);
     }
 
-    private void saveActiveCode(ServiceObject object, UUID publicId, OffsetDateTime generatedAt, UserAccount generatedBy) {
+    private ServiceObjectQrCode saveActiveCode(ServiceObject object, UUID publicId, OffsetDateTime generatedAt,
+                                               UserAccount generatedBy) {
         var code = new ServiceObjectQrCode();
         code.setServiceObject(object);
         code.setPublicId(publicId);
         code.setStatus(ServiceObjectQrCode.Status.ACTIVE);
         code.setGeneratedAt(generatedAt);
         code.setGeneratedByUser(generatedBy);
-        qrCodes.save(code);
+        return qrCodes.save(code);
     }
 }

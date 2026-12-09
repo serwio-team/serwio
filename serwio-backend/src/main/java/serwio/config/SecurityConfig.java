@@ -31,6 +31,9 @@ public class SecurityConfig {
                 .authorizeHttpRequests(authorize -> authorize
                         .requestMatchers(HttpMethod.POST, "/api/auth/register/owner").permitAll()
                         .requestMatchers("/api/csrf").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/qr-codes/*")
+                                .hasAnyRole("ASSET_OWNER", "SERVICE_COMPANY", "TECHNICIAN")
+                        .requestMatchers(HttpMethod.POST, "/api/qr-codes/*/confirm").hasRole("TECHNICIAN")
                         .requestMatchers(HttpMethod.POST, "/api/service-orders").hasRole("ASSET_OWNER")
                         .requestMatchers(HttpMethod.POST, "/api/service-orders/*/cancel", "/api/service-orders/*/close")
                                 .hasRole("SERVICE_COMPANY")

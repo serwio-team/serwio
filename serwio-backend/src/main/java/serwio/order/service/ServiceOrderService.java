@@ -4,6 +4,7 @@ import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.PageRequest;
@@ -94,10 +95,14 @@ public class ServiceOrderService {
             case "TECHNICIAN" -> orders.findForTechnician(userId, filter, pageable);
             default -> throw new AccessDeniedException("Brak dostępu do zleceń.");
         };
+        var companyList = "SERVICE_COMPANY".equals(role);
+        var unconfirmed = companyList ? qrCodes.unconfirmedPublicIds(
+                result.getContent().stream().map(ServiceOrder::getServiceObject).toList()) : Set.<UUID>of();
         return result.getContent().stream().map(order -> new ServiceOrderListItemResponse(order.getId(),
                 order.getServiceObject().getId(), order.getServiceObject().getName(),
                 order.getServiceObject().getLocation().getId(), order.getServiceObject().getLocation().getName(),
-                order.getOrderType(), order.getCurrentStatus(), order.getCreatedAt())).toList();
+                order.getOrderType(), order.getCurrentStatus(), order.getCreatedAt(),
+                companyList ? unconfirmed.contains(order.getServiceObject().getPublicId()) : null)).toList();
     }
 
     public ServiceOrderDetailsResponse get(UUID id) {

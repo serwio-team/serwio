@@ -60,3 +60,8 @@ Dla aktywnego kodu odpowiedź skanu zawiera `serviceObjectName`. Pokaż komunika
 `POST /api/qr-codes/{publicId}/confirm` wymaga sesji serwisanta i tokenu CSRF. Potwierdzenie może zapisać wykonawca wizyty w stanie `CONFIRMED` lub `IN_PROGRESS`, który ma aktualny dostęp do aktywnego zlecenia tego obiektu. Uprawnienie dotyczy wszystkich wykonawców danej wizyty.
 
 `200` zwraca bieżący `QrCodeStatusResponse` z `confirmed: true` oraz czasem i autorem potwierdzenia. Jeżeli uprawniony serwisant ponowi żądanie, odpowiedź zawiera pierwotny zapis. `404` oznacza, że kod jest niedostępny do potwierdzenia. Dotyczy to również nieaktualnych kodów i braku odpowiedniej wizyty. `403` obejmuje niedozwoloną rolę lub brak tokenu CSRF.
+
+
+## Ostrzeżenie na liście zleceń
+
+W odpowiedzi `GET /api/service-orders` dla firmy serwisowej `qrUnconfirmed` ma wartość `true`, gdy aktywny kod wymaga potwierdzenia naklejenia. Po potwierdzeniu albo przy braku aktywnego kodu ma wartość `false`. Flaga jest przeznaczona dla listy firmy serwisowej i można na jej podstawie pokazać ostrzeżenie „Kod niepotwierdzony”. Serwisant może zakończyć wizytę, gdy ostrzeżenie jest nadal aktywne.

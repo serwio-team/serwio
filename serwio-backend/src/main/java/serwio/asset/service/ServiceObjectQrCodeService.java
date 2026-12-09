@@ -3,7 +3,11 @@ package serwio.asset.service;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
+import java.util.Collection;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
@@ -49,6 +53,19 @@ public class ServiceObjectQrCodeService {
                 .map(Technician::getDisplayName)
                 .orElse(null);
         return new QrCodeStatusResponse(true, generatedAt, true, code.getConfirmedAt(), confirmedById, confirmedByName);
+    }
+
+    @Transactional(readOnly = true)
+    public Set<UUID> unconfirmedPublicIds(Collection<ServiceObject> serviceObjects) {
+        var unconfirmed = serviceObjects.stream()
+                .filter(object -> object.getPublicId() != null && object.getQrGeneratedAt() != null)
+                .map(ServiceObject::getPublicId)
+                .collect(Collectors.toCollection(HashSet::new));
+        if (!unconfirmed.isEmpty()) {
+            unconfirmed.removeAll(qrCodes.findPublicIdsNotRequiringConfirmation(
+                    unconfirmed, ServiceObjectQrCode.Status.REVOKED));
+        }
+        return unconfirmed;
     }
 
     @Transactional

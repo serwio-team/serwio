@@ -23,3 +23,19 @@ Przykładowy stan wygenerowanego kodu przed naklejeniem
 ```
 
 Przed wygenerowaniem kodu `generated` ma wartość `false`, a `generatedAt` przyjmuje `null`. Po potwierdzeniu `confirmed` ma wartość `true`, a odpowiedź zawiera czas oraz identyfikator i nazwę osoby potwierdzającej, jeśli są dostępne. Dostęp do odpowiedzi wynika z uprawnień do obiektu lub zlecenia.
+
+## Dane etykiety do druku
+
+`GET /api/service-orders/{id}` zwraca `qrLabel` firmie serwisowej obsługującej zlecenie i serwisantowi z aktualnym dostępem przez przydział osobisty lub oddział. Jeśli kod jeszcze nie powstał, `qrLabel` ma wartość `null`. Właściciel obiektu i serwisant z dostępem wyłącznie do zamkniętego zlecenia otrzymują `qrLabel: null`.
+
+```json
+{
+  "path": "/o/550e8400-e29b-41d4-a716-446655440000",
+  "serviceObjectName": "Klimatyzator",
+  "locationName": "Recepcja",
+  "addressLine": "Testowa 1",
+  "city": "Warszawa"
+}
+```
+
+Do kodu QR zakoduj adres aplikacji uzupełniony o `path`. Nazwę obiektu i lokalizację umieść jako tekst na etykiecie. Trasa aplikacji `/o/{publicId}` służy do obsługi skanu w kolejnym zadaniu.

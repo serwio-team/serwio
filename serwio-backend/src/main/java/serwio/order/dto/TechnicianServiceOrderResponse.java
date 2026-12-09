@@ -8,7 +8,8 @@ public record TechnicianServiceOrderResponse(
         UUID id, UUID serviceObjectId, String serviceObjectName,
         UUID locationId, String locationName, String addressLine, String city, String timezone,
         String orderType, String description, String currentStatus, OffsetDateTime createdAt,
-        Coordinator coordinator, boolean firstOrder, QrCodeStatusResponse qrCode) implements ServiceOrderDetailsResponse {
+        Coordinator coordinator, boolean firstOrder, QrCodeStatusResponse qrCode,
+        OrderQrLabelResponse qrLabel) implements ServiceOrderDetailsResponse {
 
     public record Coordinator(UUID id, String displayName) {}
 }

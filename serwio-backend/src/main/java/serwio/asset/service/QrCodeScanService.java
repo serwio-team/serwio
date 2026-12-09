@@ -40,9 +40,11 @@ public class QrCodeScanService {
 
         var target = authorizedTarget(role, userId, object);
         if (!publicId.equals(object.getPublicId()) || history.filter(code -> code.getStatus() == Status.REVOKED).isPresent()) {
-            return new QrCodeResolutionResponse(Status.REVOKED, null, null);
+            return new QrCodeResolutionResponse(Status.REVOKED, null, null, null, false);
         }
-        return new QrCodeResolutionResponse(Status.ACTIVE, target, object.getId());
+        var canConfirm = "TECHNICIAN".equals(role) && history.filter(code -> code.getConfirmedAt() != null).isEmpty()
+                && !orders.findOrdersForQrConfirmation(object.getId(), userId).isEmpty();
+        return new QrCodeResolutionResponse(Status.ACTIVE, target, object.getId(), object.getName(), canConfirm);
     }
 
     private Target authorizedTarget(String role, UUID userId, ServiceObject object) {

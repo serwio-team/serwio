@@ -51,3 +51,12 @@ Do kodu QR zakoduj adres aplikacji uzupełniony o `path`. Nazwę obiektu i lokal
 | `200` z `status: REVOKED` | Użytkownik uprawniony do obiektu widzi informację, że kod jest nieaktualny. `target` i `serviceObjectId` mają wartość `null`. |
 | `404` | Aplikacja wyświetla wspólny komunikat dla kodu nieznanego, obiektu nieaktywnego i użytkownika bez dostępu. Odpowiedź nie zawiera danych obiektu. |
 | `401` | Aplikacja prosi o zalogowanie i po nim otwiera ponownie ścieżkę z kodu. |
+
+
+## Potwierdzanie naklejenia
+
+Dla aktywnego kodu odpowiedź skanu zawiera `serviceObjectName`. Pokaż komunikat z nazwą i przyciskiem „Potwierdzam” tylko wtedy, gdy `canConfirmApplication` ma wartość `true`. Po zapisaniu potwierdzenia flaga ma wartość `false`. Dla nieaktualnego kodu nazwa ma wartość `null`, a flaga `false`.
+
+`POST /api/qr-codes/{publicId}/confirm` wymaga sesji serwisanta i tokenu CSRF. Potwierdzenie może zapisać wykonawca wizyty w stanie `CONFIRMED` lub `IN_PROGRESS`, który ma aktualny dostęp do aktywnego zlecenia tego obiektu. Uprawnienie dotyczy wszystkich wykonawców danej wizyty.
+
+`200` zwraca bieżący `QrCodeStatusResponse` z `confirmed: true` oraz czasem i autorem potwierdzenia. Jeżeli uprawniony serwisant ponowi żądanie, odpowiedź zawiera pierwotny zapis. `404` oznacza, że kod jest niedostępny do potwierdzenia. Dotyczy to również nieaktualnych kodów i braku odpowiedniej wizyty. `403` obejmuje niedozwoloną rolę lub brak tokenu CSRF.

@@ -14,6 +14,9 @@ public interface ServiceObjectRepository extends JpaRepository<ServiceObject, UU
     boolean existsByLocationIdAndSerialNumber(UUID locationId, String serialNumber);
     Optional<ServiceObject> findByPublicIdAndActiveTrueAndQrGeneratedAtIsNotNull(UUID publicId);
 
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    Optional<ServiceObject> findForUpdateByPublicIdAndActiveTrueAndQrGeneratedAtIsNotNull(UUID publicId);
+
     @EntityGraph(attributePaths = "location")
     Page<ServiceObject> findAllByActiveTrueAndLocationAssetOwnerUserId(UUID userId, Pageable pageable);
 

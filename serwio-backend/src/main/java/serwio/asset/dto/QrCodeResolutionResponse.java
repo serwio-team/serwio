@@ -6,7 +6,9 @@ import serwio.asset.model.ServiceObjectQrCode;
 public record QrCodeResolutionResponse(
         ServiceObjectQrCode.Status status,
         Target target,
-        UUID serviceObjectId
+        UUID serviceObjectId,
+        String serviceObjectName,
+        boolean canConfirmApplication
 ) {
     public enum Target { OWNER_DEVICE, DEVICE_PANEL }
 }

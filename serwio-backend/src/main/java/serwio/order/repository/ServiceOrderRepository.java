@@ -43,6 +43,14 @@ public interface ServiceOrderRepository extends JpaRepository<ServiceOrder, UUID
                     )
             )))
             """;
+    String QR_CONFIRMATION_ACCESS = TECHNICIAN_ACCESS + " and " + """
+            exists (select 1 from VisitTechnician visitMember
+                where visitMember.visit.serviceOrder = o and visitMember.technician.user.id = :userId
+                    and (
+                        (o.currentStatus = 'VISIT_CONFIRMED' and visitMember.visit.status = 'CONFIRMED')
+                        or (o.currentStatus = 'IN_PROGRESS' and visitMember.visit.status = 'IN_PROGRESS')
+                    ))
+            """;
 
     @Query("select t from Technician t, ServiceOrder o where o.id = :orderId and "
             + ELIGIBLE_TECHNICIAN + " order by t.displayName, t.id")
@@ -66,6 +74,13 @@ public interface ServiceOrderRepository extends JpaRepository<ServiceOrder, UUID
 
     @Query("select count(o) > 0 from ServiceOrder o where o.serviceObject.id = :objectId and " + TECHNICIAN_READ_ACCESS)
     boolean hasTechnicianReadAccessToObject(UUID objectId, UUID userId);
+
+    @Query("select o.id from ServiceOrder o where o.serviceObject.id = :objectId and "
+            + QR_CONFIRMATION_ACCESS + " order by o.id")
+    List<UUID> findOrdersForQrConfirmation(UUID objectId, UUID userId);
+
+    @Query("select count(o) > 0 from ServiceOrder o where o.id = :orderId and " + QR_CONFIRMATION_ACCESS)
+    boolean canConfirmQrForOrder(UUID orderId, UUID userId);
 
     Optional<ServiceOrder> findByIdAndServiceObjectLocationAssetOwnerUserId(UUID id, UUID userId);
     Optional<ServiceOrder> findByIdAndServiceCompanyUserId(UUID id, UUID userId);

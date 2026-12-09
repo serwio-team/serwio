@@ -15,6 +15,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 import serwio.account.repository.UserAccountRepository;
 import serwio.asset.repository.ServiceObjectRepository;
+import serwio.asset.service.ServiceObjectQrCodeService;
 import serwio.company.repository.ServiceCompanyRepository;
 import serwio.exception.ConflictException;
 import serwio.exception.ResourceNotFoundException;
@@ -34,6 +35,7 @@ public class ServiceOrderService {
     private final ServiceOrderRepository orders;
     private final OrderStatusHistoryRepository history;
     private final ServiceObjectRepository objects;
+    private final ServiceObjectQrCodeService qrCodes;
     private final ServiceCompanyRepository companies;
     private final LocationRepository locations;
     private final LocationAvailabilityRepository availability;
@@ -62,6 +64,7 @@ public class ServiceOrderService {
                     "Ustaw godziny dostępności tej lokalizacji, aby utworzyć zlecenie.");
         }
         var now = OffsetDateTime.now(ZoneOffset.UTC);
+        qrCodes.ensureActiveCode(object, account, now);
         var order = new ServiceOrder();
         order.setServiceObject(object);
         order.setServiceCompany(availableCompanies.getFirst());
@@ -101,7 +104,7 @@ public class ServiceOrderService {
         var userId = currentUser.id();
         Optional<ServiceOrderDetailsResponse> result = switch (role(userId)) {
             case "ASSET_OWNER" -> orders.findByIdAndServiceObjectLocationAssetOwnerUserId(id, userId).map(this::response);
-            case "SERVICE_COMPANY" -> orders.findByIdAndServiceCompanyUserId(id, userId).map(this::response);
+            case "SERVICE_COMPANY" -> orders.findByIdAndServiceCompanyUserId(id, userId).map(order -> response(order, true));
             case "TECHNICIAN" -> orders.findByIdForTechnician(id, userId).map(this::technicianResponse);
             default -> throw new AccessDeniedException("Brak dostępu do zleceń.");
         };
@@ -113,14 +116,20 @@ public class ServiceOrderService {
     }
 
     ServiceOrderResponse response(ServiceOrder order) {
+        return response(order, false);
+    }
+
+    private ServiceOrderResponse response(ServiceOrder order, boolean includeQrLabel) {
         var object = order.getServiceObject();
         var location = object.getLocation();
         var owner = location.getAssetOwner();
+        var qrCode = qrCodes.status(object);
         return new ServiceOrderResponse(order.getId(), object.getId(), object.getName(),
                 location.getId(), location.getName(), location.getAddressLine(), location.getCity(), location.getTimezone(),
                 owner.getId(), owner.getName(), order.getServiceCompany().getId(), order.getOrderType(),
                 order.getDescription(), order.getCurrentStatus(), order.getCreatedByUser().getId(), order.getCreatedAt(),
-                order.getClosedAt(), reports.existsByServiceOrderIdAndFinalizedAtIsNotNull(order.getId()));
+                order.getClosedAt(), reports.existsByServiceOrderIdAndFinalizedAtIsNotNull(order.getId()),
+                isFirstOrder(order), qrCode, includeQrLabel && qrCode.generated() ? label(order) : null);
     }
 
     private TechnicianServiceOrderResponse technicianResponse(ServiceOrder order) {
@@ -129,8 +138,24 @@ public class ServiceOrderService {
         var technician = order.getCoordinatorTechnician();
         var coordinator = technician == null ? null
                 : new TechnicianServiceOrderResponse.Coordinator(technician.getId(), technician.getDisplayName());
+        var qrCode = qrCodes.status(object);
+        var qrLabel = order.getClosedAt() == null && qrCode.generated() ? label(order) : null;
         return new TechnicianServiceOrderResponse(order.getId(), object.getId(), object.getName(), location.getId(),
                 location.getName(), location.getAddressLine(), location.getCity(), location.getTimezone(),
-                order.getOrderType(), order.getDescription(), order.getCurrentStatus(), order.getCreatedAt(), coordinator);
+                order.getOrderType(), order.getDescription(), order.getCurrentStatus(), order.getCreatedAt(), coordinator,
+                isFirstOrder(order), qrCode, qrLabel);
+    }
+
+    private OrderQrLabelResponse label(ServiceOrder order) {
+        var object = order.getServiceObject();
+        var location = object.getLocation();
+        return new OrderQrLabelResponse("/o/" + object.getPublicId(), object.getName(), location.getName(),
+                location.getAddressLine(), location.getCity());
+    }
+
+    private boolean isFirstOrder(ServiceOrder order) {
+        return orders.findFirstByServiceObjectIdOrderByCreatedAtAscIdAsc(order.getServiceObject().getId())
+                .filter(first -> first.getId().equals(order.getId()))
+                .isPresent();
     }
 }

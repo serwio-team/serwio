@@ -76,6 +76,18 @@ erDiagram
         boolean active
         timestamptz created_at
     }
+    SERVICE_OBJECT_QR_CODE {
+        uuid id PK
+        uuid service_object_id FK
+        uuid public_id UK
+        varchar status
+        uuid generated_by_user_id FK
+        timestamptz generated_at
+        uuid confirmed_by_user_id FK
+        timestamptz confirmed_at
+        uuid revoked_by_user_id FK
+        timestamptz revoked_at
+    }
     COMPANY_OBJECT_SERVICE {
         uuid id PK
         uuid service_company_id FK
@@ -191,6 +203,10 @@ erDiagram
     LOCATION ||--o{ LOCATION_AVAILABILITY : opening_hours
     LOCATION ||--o{ SERVICE_OBJECT : contains
     SERVICE_COMPANY ||--o{ COMPANY_OBJECT_SERVICE : services
+    SERVICE_OBJECT ||--o{ SERVICE_OBJECT_QR_CODE : has_qr_history
+    USER_ACCOUNT o|--o{ SERVICE_OBJECT_QR_CODE : generates_qr
+    USER_ACCOUNT o|--o{ SERVICE_OBJECT_QR_CODE : confirms_qr
+    USER_ACCOUNT o|--o{ SERVICE_OBJECT_QR_CODE : revokes_qr
     SERVICE_OBJECT ||--o{ COMPANY_OBJECT_SERVICE : covered_by
     USER_ACCOUNT ||--o{ COMPANY_OBJECT_SERVICE : authorizes
     SERVICE_OBJECT ||--o{ SERVICE_ORDER : has_orders

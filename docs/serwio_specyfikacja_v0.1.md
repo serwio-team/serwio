@@ -123,7 +123,7 @@ QR nie musi służyć do dodawania obiektu; jego główną rolą jest identyfika
 
 Kod prowadzi do adresu aplikacji webowej identyfikującego obiekt, np.:
 
-`https://platforma.example.com/service-objects/{publicId}`
+`https://platforma.example.com/o/{publicId}`
 
 Po skanie aplikacja identyfikuje obiekt, sprawdza zalogowanie, rolę i uprawnienia, a dopiero potem udostępnia panel przeznaczony w MVP dla serwisanta. Osoba niezalogowana lub bez uprawnień widzi logowanie albo komunikat o braku dostępu, bez historii i danych wewnętrznych.
 

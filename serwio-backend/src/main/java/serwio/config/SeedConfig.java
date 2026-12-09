@@ -2,6 +2,7 @@ package serwio.config;
 
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.util.Optional;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -17,6 +18,7 @@ import serwio.account.model.UserAccount;
 import serwio.account.repository.UserAccountRepository;
 import serwio.asset.model.ServiceObject;
 import serwio.asset.repository.ServiceObjectRepository;
+import serwio.asset.service.ServiceObjectQrCodeService;
 import serwio.company.model.ServiceBranch;
 import serwio.company.model.ServiceCompany;
 import serwio.company.repository.ServiceBranchRepository;
@@ -45,6 +47,7 @@ public class SeedConfig {
     private final AssetOwnerRepository owners;
     private final LocationRepository locations;
     private final ServiceObjectRepository objects;
+    private final ServiceObjectQrCodeService qrCodes;
     private final ServiceCompanyRepository companies;
     private final ServiceBranchRepository branches;
     private final TechnicianRepository technicians;
@@ -67,6 +70,8 @@ public class SeedConfig {
                 seedDevice(location, "Klimatyzator — recepcja", "AC", "Daikin", "Sensira", "DEMO-AC-001");
                 seedDevice(location, "Pompa ciepła", "HEAT_PUMP", "Panasonic", "Aquarea", "DEMO-HP-001");
                 seedDevice(location, "Centrala wentylacyjna", "VENTILATION", "Vents", "VUT", "DEMO-VT-001");
+                seedDevice(location, "Klimatyzator — aktywny kod QR", "AC", "Daikin", "Sensira", "DEMO-QR-001")
+                        .ifPresent(device -> qrCodes.ensureActiveCode(device, account, now()));
                 return location.getId();
             });
             log.info("Dane startowe gotowe. Lokalizacja testowa — locationId: {}", locationId);
@@ -130,10 +135,10 @@ public class SeedConfig {
         return OffsetDateTime.now(ZoneOffset.UTC);
     }
 
-    private void seedDevice(Location location, String name, String type,
-                            String manufacturer, String model, String serialNumber) {
+    private Optional<ServiceObject> seedDevice(Location location, String name, String type,
+                                               String manufacturer, String model, String serialNumber) {
         if (objects.existsByLocationIdAndSerialNumber(location.getId(), serialNumber)) {
-            return;
+            return Optional.empty();
         }
         var object = new ServiceObject();
         object.setLocation(location);
@@ -144,7 +149,7 @@ public class SeedConfig {
         object.setSerialNumber(serialNumber);
         object.setActive(true);
         object.setCreatedAt(now());
-        objects.save(object);
+        return Optional.of(objects.save(object));
     }
 
     private UUID seedCompany() {

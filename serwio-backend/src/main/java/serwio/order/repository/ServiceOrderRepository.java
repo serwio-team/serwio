@@ -117,4 +117,18 @@ public interface ServiceOrderRepository extends JpaRepository<ServiceOrder, UUID
                 select 1 from ServiceObject obj where obj = o.serviceObject and obj.location.assetOwner.user.id = :userId)
             """)
     Optional<ServiceOrder> findForUpdateByIdForOwner(UUID id, UUID userId);
+
+    @EntityGraph(attributePaths = "serviceObject.location")
+    @Query("""
+            select o from ServiceOrder o
+            where o.serviceObject.id = :objectId and o.serviceObject.active = true
+                and o.serviceCompany.user.id = :userId
+            order by o.createdAt desc, o.id
+            """)
+    List<ServiceOrder> findForCompanyDevicePanel(UUID objectId, UUID userId);
+
+    @EntityGraph(attributePaths = "serviceObject.location")
+    @Query("select o from ServiceOrder o where o.serviceObject.id = :objectId and o.serviceObject.active = true and "
+            + TECHNICIAN_READ_ACCESS + " order by o.createdAt desc, o.id")
+    List<ServiceOrder> findForTechnicianDevicePanel(UUID objectId, UUID userId);
 }

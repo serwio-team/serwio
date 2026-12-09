@@ -76,6 +76,8 @@ public class SecurityConfig {
                         .requestMatchers("/api/companies/me", "/api/companies/me/summary", "/api/branches",
                                 "/api/branches/**", "/api/technicians", "/api/technicians/**")
                                 .hasRole("SERVICE_COMPANY")
+                        .requestMatchers(HttpMethod.GET, "/api/service-objects/*/panel")
+                                .hasAnyRole("SERVICE_COMPANY", "TECHNICIAN")
                         .requestMatchers("/api/locations", "/api/locations/**",
                                 "/api/service-objects", "/api/service-objects/**").hasRole("ASSET_OWNER")
                         .anyRequest().authenticated())

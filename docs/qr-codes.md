@@ -38,4 +38,16 @@ Przed wygenerowaniem kodu `generated` ma wartość `false`, a `generatedAt` przy
 }
 ```
 
-Do kodu QR zakoduj adres aplikacji uzupełniony o `path`. Nazwę obiektu i lokalizację umieść jako tekst na etykiecie. Trasa aplikacji `/o/{publicId}` służy do obsługi skanu w kolejnym zadaniu.
+Do kodu QR zakoduj adres aplikacji uzupełniony o `path`. Nazwę obiektu i lokalizację umieść jako tekst na etykiecie.
+
+## Rozpoznawanie zeskanowanego kodu
+
+`GET /api/qr-codes/{publicId}` wymaga zalogowania. Obsługa trasy aplikacji `/o/{publicId}` wywołuje ten endpoint i używa `target` do wyboru widoku.
+
+| Odpowiedź | Zachowanie aplikacji |
+|---|---|
+| `200` z `status: ACTIVE` i `target: OWNER_DEVICE` | Właściciel otwiera swój widok urządzenia według `serviceObjectId`. |
+| `200` z `status: ACTIVE` i `target: DEVICE_PANEL` | Firma serwisowa powiązana ze zleceniem obiektu lub serwisant z dostępem przez zlecenie otwiera panel urządzenia według `serviceObjectId`. |
+| `200` z `status: REVOKED` | Użytkownik uprawniony do obiektu widzi informację, że kod jest nieaktualny. `target` i `serviceObjectId` mają wartość `null`. |
+| `404` | Aplikacja wyświetla wspólny komunikat dla kodu nieznanego, obiektu nieaktywnego i użytkownika bez dostępu. Odpowiedź nie zawiera danych obiektu. |
+| `401` | Aplikacja prosi o zalogowanie i po nim otwiera ponownie ścieżkę z kodu. |

@@ -62,6 +62,11 @@ public interface ServiceOrderRepository extends JpaRepository<ServiceOrder, UUID
     Page<ServiceOrder> findForTechnician(UUID userId, String status, Pageable pageable);
 
     Optional<ServiceOrder> findFirstByServiceObjectIdOrderByCreatedAtAscIdAsc(UUID serviceObjectId);
+    boolean existsByServiceObjectIdAndServiceCompanyUserId(UUID serviceObjectId, UUID userId);
+
+    @Query("select count(o) > 0 from ServiceOrder o where o.serviceObject.id = :objectId and " + TECHNICIAN_READ_ACCESS)
+    boolean hasTechnicianReadAccessToObject(UUID objectId, UUID userId);
+
     Optional<ServiceOrder> findByIdAndServiceObjectLocationAssetOwnerUserId(UUID id, UUID userId);
     Optional<ServiceOrder> findByIdAndServiceCompanyUserId(UUID id, UUID userId);
 

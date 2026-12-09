@@ -71,6 +71,7 @@ public class SecurityConfig {
                         .requestMatchers("/api", "/api/users/me", "/api/users/me/password").authenticated()
                         .requestMatchers("/api/owners/me").hasRole("ASSET_OWNER")
                         .requestMatchers(HttpMethod.POST, "/api/service-objects/*/qr-replacement-requests").hasRole("ASSET_OWNER")
+                        .requestMatchers(HttpMethod.GET, "/api/service-objects/*/qr-history").hasRole("SERVICE_COMPANY")
                         .requestMatchers("/api/technicians/me").hasRole("TECHNICIAN")
                         .requestMatchers("/api/companies/me", "/api/companies/me/summary", "/api/branches",
                                 "/api/branches/**", "/api/technicians", "/api/technicians/**")

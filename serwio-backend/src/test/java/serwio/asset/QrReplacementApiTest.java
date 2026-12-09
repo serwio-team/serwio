@@ -15,6 +15,7 @@ import serwio.asset.service.ServiceObjectQrCodeService;
 import serwio.testsupport.OrderApiFixture;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.contains;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -169,6 +170,75 @@ class QrReplacementApiTest extends OrderApiFixture {
         assertThat(requests.findByServiceObjectIdAndClosedAtIsNull(serviceObject.getId())).isPresent();
         assertThat(jdbc.queryForObject("select count(*) from service_object_qr_code where service_object_id = ?",
                 Integer.class, serviceObject.getId())).isEqualTo(1);
+    }
+
+    @Test
+    void showsTheRequestAndReplacementFlagsOnTheObjectAndVisibleOrders() throws Exception {
+        var oldId = createCode(serviceObject);
+        var ownerSession = login(owner);
+        var company = login(companyA);
+        var performer = login(technicianLogin);
+        var objectPath = "/api/service-objects/" + serviceObject.getId();
+        request(serviceObject.getId(), ownerSession, """
+                {"description":"Kod jest starty"}
+                """).andExpect(status().isCreated());
+
+        mvc.perform(get(objectPath).session(ownerSession)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.qrReplacementRequested").value(true))
+                .andExpect(jsonPath("$.replacementQrUnconfirmed").value(false));
+        mvc.perform(get(orderPath(orderId)).session(performer)).andExpect(status().isNotFound());
+        confirmVisit(company, List.of(t1.getId()), t1, nextTuesday(9));
+        mvc.perform(get(orderPath(orderId)).session(performer)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.qrReplacementRequested").value(true))
+                .andExpect(jsonPath("$.qrReplacementRequest.description").value("Kod jest starty"))
+                .andExpect(jsonPath("$.canReplaceQr").value(true));
+        var item = "$[?(@.id == '%s')]".formatted(orderId);
+        mvc.perform(get(ORDERS_PATH).session(company)).andExpect(status().isOk())
+                .andExpect(jsonPath(item + ".qrReplacementRequested", contains(true)))
+                .andExpect(jsonPath(item + ".replacementQrUnconfirmed", contains(false)));
+
+        replace(oldId, performer).andExpect(status().isOk());
+        var newId = objects.findById(serviceObject.getId()).orElseThrow().getPublicId();
+        mvc.perform(get(objectPath).session(ownerSession)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.qrReplacementRequested").value(false))
+                .andExpect(jsonPath("$.replacementQrUnconfirmed").value(true))
+                .andExpect(jsonPath("$.qrReplacementRequest").doesNotExist());
+        mvc.perform(get(orderPath(orderId)).session(company)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.replacementQrUnconfirmed").value(true));
+        mvc.perform(get(ORDERS_PATH).session(company)).andExpect(status().isOk())
+                .andExpect(jsonPath(item + ".qrReplacementRequested", contains(false)))
+                .andExpect(jsonPath(item + ".replacementQrUnconfirmed", contains(true)));
+
+        mvc.perform(post(codePath(newId) + "/confirm").session(performer).with(csrf())).andExpect(status().isOk());
+        mvc.perform(get(ORDERS_PATH).session(company)).andExpect(status().isOk())
+                .andExpect(jsonPath(item + ".replacementQrUnconfirmed", contains(false)));
+    }
+
+    @Test
+    void onlyTheServicingCompanyCanReadTheCodeAndRequestHistory() throws Exception {
+        var oldId = createCode(serviceObject);
+        var ownerSession = login(owner);
+        var company = login(companyA);
+        var performer = login(technicianLogin);
+        var path = "/api/service-objects/" + serviceObject.getId() + "/qr-history";
+        request(serviceObject.getId(), ownerSession, "{}").andExpect(status().isCreated());
+        confirmVisit(company, List.of(t1.getId()), t1, nextTuesday(9));
+        replace(oldId, performer).andExpect(status().isOk());
+        var newId = objects.findById(serviceObject.getId()).orElseThrow().getPublicId();
+
+        mvc.perform(get(path)).andExpect(status().isUnauthorized());
+        mvc.perform(get(path).session(ownerSession)).andExpect(status().isForbidden());
+        mvc.perform(get(path).session(performer)).andExpect(status().isForbidden());
+        mvc.perform(get(path).session(login(companyB))).andExpect(status().isNotFound());
+        mvc.perform(get(path).session(company)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.codes[*].publicId", contains(newId.toString(), oldId.toString())))
+                .andExpect(jsonPath("$.codes[0].status").value("ACTIVE"))
+                .andExpect(jsonPath("$.codes[0].previousPublicId").value(oldId.toString()))
+                .andExpect(jsonPath("$.codes[0].generatedByUserId").value(technicianLogin.getId().toString()))
+                .andExpect(jsonPath("$.codes[1].status").value("REVOKED"))
+                .andExpect(jsonPath("$.codes[1].revokedAt").isString())
+                .andExpect(jsonPath("$.requests[0].closedAt").isString())
+                .andExpect(jsonPath("$.requests[0].replacementPublicId").value(newId.toString()));
     }
 
     private ServiceObject objectWithoutOrder() {

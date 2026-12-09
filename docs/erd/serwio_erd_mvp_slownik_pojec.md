@@ -1,6 +1,6 @@
 # Serwio MVP - wyjaśnienie nazw tabel ERD
 
-Krótkie wyjaśnienie wszystkich 21 tabel ERD na podstawie specyfikacji Serwio MVP.
+Krótkie wyjaśnienie tabel ERD na podstawie specyfikacji Serwio MVP.
 
 ## 1. Użytkownicy i struktura organizacyjna
 
@@ -19,7 +19,8 @@ Krótkie wyjaśnienie wszystkich 21 tabel ERD na podstawie specyfikacji Serwio M
 |---|---|
 | `LOCATION` | **Lokalizacja** - miejsce należące do właściciela, np. restauracja, sklep lub zakład produkcyjny. |
 | `LOCATION_AVAILABILITY` | **Dostępność lokalizacji** - dni tygodnia i godziny, w których można realizować wizyty. |
-| `SERVICE_OBJECT` | **Obiekt serwisowy** - konkretna maszyna, urządzenie lub instalacja wymagająca serwisowania. |
+| `SERVICE_OBJECT` | **Obiekt serwisowy** - konkretna maszyna, urządzenie lub instalacja wymagająca serwisowania. Pola `public_id` i `qr_generated_at` wskazują aktualny kod QR i czas jego wygenerowania. |
+| `SERVICE_OBJECT_QR_CODE` | **Historia kodów QR obiektu** - identyfikator kodu, stan `ACTIVE` albo `REVOKED` oraz konta i czasy wygenerowania, potwierdzenia naklejenia i unieważnienia. Identyfikator jest unikalny także po unieważnieniu. |
 | `COMPANY_OBJECT_SERVICE` | **Upoważnienie firmy do obsługi obiektu** - określa, która firma może serwisować dany obiekt i w jakim okresie. |
 
 ## 3. Zlecenia i przydziały

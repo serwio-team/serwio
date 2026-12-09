@@ -1,14 +1,8 @@
 import assert from 'node:assert/strict';
 import test, { after } from 'node:test';
-import { fileURLToPath } from 'node:url';
-import { createServer } from '../../../../serwio-frontend/node_modules/vite/dist/node/index.js';
+import { createViteTestServer } from '../support/vite-test-server.mjs';
 
-const vite = await createServer({
-  root: fileURLToPath(new URL('../../../../serwio-frontend', import.meta.url)),
-  configFile: false,
-  envFile: false,
-  server: { middlewareMode: true, watch: null, ws: false },
-});
+const vite = await createViteTestServer();
 after(() => vite.close());
 
 test('ApiError helpers distinguish field, network, and unknown errors', async () => {

@@ -1,19 +1,8 @@
 package serwio.integration.flow;
 
-import java.net.CookieManager;
-import java.net.CookiePolicy;
-import java.net.URI;
-import java.net.URLEncoder;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
-import java.nio.charset.StandardCharsets;
-import java.time.Clock;
-import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
-import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
@@ -26,40 +15,16 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.CommandLineRunner;
-import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import tools.jackson.databind.JsonNode;
-import tools.jackson.databind.ObjectMapper;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.when;
 
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
-        useMainMethod = SpringBootTest.UseMainMethod.ALWAYS, properties = {
-        "server.address=127.0.0.1",
-        "app.database.temporary=${SERWIO_E2E_H2:true}",
-        "app.demo.seed.enabled=true",
-        "app.demo.seed.password=company-e2e-fixture-password",
-        "spring.docker.compose.enabled=false",
-        "spring.datasource.url=${SERWIO_E2E_DB_URL:jdbc:postgresql://127.0.0.1:1/serwio_e2e}",
-        "spring.datasource.username=${SERWIO_E2E_DB_USER:serwio_e2e}",
-        "spring.datasource.password=${SERWIO_E2E_DB_PASSWORD:serwio_e2e}",
-        "spring.jpa.hibernate.ddl-auto=update"
-})
-class ServiceOrderFlowTest {
-    private static final String COMPANY_PASSWORD = "company-e2e-fixture-password";
-    private static final String OWNER_PASSWORD = "owner-e2e-fixture-password";
-    private static final String TEMPORARY_PASSWORD = "tech-e2e-temporary-password";
-    private static final String TECHNICIAN_PASSWORD = "tech-e2e-fixture-password";
-    private static final ZoneId WARSAW = ZoneId.of("Europe/Warsaw");
+class ServiceOrderFlowTest extends HttpFlowFixture {
 
-    @LocalServerPort int port;
-    @Autowired ObjectMapper mapper;
     @Autowired JdbcTemplate jdbc;
     @Autowired @Qualifier("seedDemoLocation") CommandLineRunner seedDemoLocation;
-    @MockitoBean Clock visitClock;
 
     @Test
     void seedingAgainKeepsExistingRecordsAndRepairsAnOldDemoLogin() throws Exception {
@@ -74,14 +39,14 @@ class ServiceOrderFlowTest {
         assertThat(jdbc.queryForObject("select count(*) from service_branch", Long.class)).isEqualTo(branchCount);
         assertThat(jdbc.queryForObject("select count(*) from service_object", Long.class)).isEqualTo(objectCount);
         assertThat(jdbc.queryForObject("select count(*) from technician", Long.class)).isEqualTo(technicianCount);
-        var technician = new Api();
+        var technician = api();
         technician.login("technician@example.com", COMPANY_PASSWORD);
         assertThat(technician.get("/api/technicians/me").path("email").asText()).isEqualTo("technician@example.com");
     }
 
     @Test
     void persistsJsonAttributesAndOvernightAvailabilityThroughHttp() throws Exception {
-        var owner = new Api();
+        var owner = api();
         owner.login("owner@example.com", COMPANY_PASSWORD);
         var suffix = UUID.randomUUID().toString();
         var locationId = owner.post("/api/locations", 201, Map.of(
@@ -120,10 +85,10 @@ class ServiceOrderFlowTest {
     void concurrentHttpAcceptancesReserveOneTechnicianForOnlyOneOrder() throws Exception {
         when(visitClock.getZone()).thenReturn(ZoneOffset.UTC);
         when(visitClock.instant()).thenAnswer(invocation -> Instant.now());
-        var owner = new Api();
-        var secondOwner = new Api();
-        var company = new Api();
-        var technician = new Api();
+        var owner = api();
+        var secondOwner = api();
+        var company = api();
+        var technician = api();
         owner.login("owner@example.com", COMPANY_PASSWORD);
         secondOwner.login("owner@example.com", COMPANY_PASSWORD);
         company.login("company@example.com", COMPANY_PASSWORD);
@@ -194,7 +159,7 @@ class ServiceOrderFlowTest {
         when(visitClock.instant()).thenAnswer(invocation -> Instant.now());
         var suffix = UUID.randomUUID().toString();
         var ownerEmail = "owner-" + suffix + "@example.com";
-        var owner = new Api();
+        var owner = api();
         owner.post("/api/auth/register/owner", 201, Map.of("firstName", "Joanna", "lastName", "Testowa",
                 "email", ownerEmail, "password", OWNER_PASSWORD, "confirmPassword", OWNER_PASSWORD));
         owner.login(ownerEmail, OWNER_PASSWORD);
@@ -216,18 +181,18 @@ class ServiceOrderFlowTest {
         owner.put("/api/locations/" + locationId + "/availability", 200, Map.of("days", List.of(
                 availabilityDay(plannedStart), availabilityDay(revisitStart))));
 
-        var company = new Api();
+        var company = api();
         company.login("company@example.com", COMPANY_PASSWORD);
         var branchId = company.post("/api/branches", 201, Map.of("name", "Oddział " + suffix)).path("id").asText();
         var technicianEmail = "tech-" + suffix + "@example.com";
         var technicianId = company.post("/api/technicians", 201, Map.of("email", technicianEmail,
                 "displayName", "Serwisant audytu", "branchId", branchId, "password", TEMPORARY_PASSWORD)).path("id").asText();
-        var technician = new Api();
+        var technician = api();
         technician.login(technicianEmail, TEMPORARY_PASSWORD);
         assertThat(technician.get("/api/users/me").path("passwordChangeRequired").asBoolean()).isTrue();
         technician.put("/api/users/me/password", 204, Map.of("currentPassword", TEMPORARY_PASSWORD,
                 "newPassword", TECHNICIAN_PASSWORD));
-        technician = new Api();
+        technician = api();
         technician.login(technicianEmail, TECHNICIAN_PASSWORD);
         assertThat(technician.get("/api/users/me").path("passwordChangeRequired").asBoolean()).isFalse();
 
@@ -279,7 +244,7 @@ class ServiceOrderFlowTest {
         company.put(completedVisitPath + "/staffing", 409, staffing);
         company.post(completedVisitPath + "/cancel", 409, null);
         technician.post(completedVisitPath + "/start", 404, null);
-        var outsider = new Api();
+        var outsider = api();
         outsider.login("owner@example.com", COMPANY_PASSWORD);
         outsider.request("GET", reportPath, 404, null, null);
         assertThat(jdbc.queryForList("select status from order_status_history where service_order_id = ? order by changed_at",
@@ -308,66 +273,4 @@ class ServiceOrderFlowTest {
                 .path("outcome").asText()).isEqualTo(outcome);
         return visitPath;
     }
-
-    private final class Api {
-        private final HttpClient client = HttpClient.newBuilder()
-                .cookieHandler(new CookieManager(null, CookiePolicy.ACCEPT_ALL))
-                .version(HttpClient.Version.HTTP_1_1).connectTimeout(Duration.ofSeconds(5)).build();
-
-        void login(String email, String password) throws Exception {
-            request("POST", "/login", 200, "username=" + encode(email) + "&password=" + encode(password),
-                    "application/x-www-form-urlencoded");
-        }
-
-        JsonNode get(String path) throws Exception {
-            return request("GET", path, 200, null, null);
-        }
-
-        JsonNode post(String path, int status, Map<String, ?> data) throws Exception {
-            return sendJson("POST", path, status, data);
-        }
-
-        ApiResponse postResponse(String path, Map<String, ?> data) throws Exception {
-            return sendJsonResponse("POST", path, data);
-        }
-
-        JsonNode put(String path, int status, Map<String, ?> data) throws Exception {
-            return sendJson("PUT", path, status, data);
-        }
-
-        private JsonNode sendJson(String method, String path, int status, Map<String, ?> data) throws Exception {
-            return request(method, path, status, data == null ? null : mapper.writeValueAsString(data), "application/json");
-        }
-
-        private ApiResponse sendJsonResponse(String method, String path, Map<String, ?> data) throws Exception {
-            return requestResponse(method, path, data == null ? null : mapper.writeValueAsString(data), "application/json");
-        }
-
-        private JsonNode request(String method, String path, int status, String data, String contentType) throws Exception {
-            var response = requestResponse(method, path, data, contentType);
-            assertThat(response.status()).as("%s %s", method, path).isEqualTo(status);
-            return response.body();
-        }
-
-        private ApiResponse requestResponse(String method, String path, String data, String contentType) throws Exception {
-            var builder = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path))
-                    .timeout(Duration.ofSeconds(10)).header("Accept", "application/json");
-            if (!method.equals("GET")) {
-                var token = get("/api/csrf");
-                builder.header(token.path("headerName").asText(), token.path("token").asText());
-            }
-            if (data != null) builder.header("Content-Type", contentType);
-            var request = builder.method(method, data == null ? HttpRequest.BodyPublishers.noBody()
-                    : HttpRequest.BodyPublishers.ofString(data)).build();
-            var response = client.send(request, HttpResponse.BodyHandlers.ofString());
-            var body = response.body().isBlank() ? null : mapper.readTree(response.body());
-            return new ApiResponse(response.statusCode(), body);
-        }
-
-        private String encode(String value) {
-            return URLEncoder.encode(value, StandardCharsets.UTF_8);
-        }
-    }
-
-    private record ApiResponse(int status, JsonNode body) {}
 }

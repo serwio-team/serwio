@@ -1,4 +1,4 @@
-package serwio.rest.asset;
+package serwio.integration.persistence;
 
 import java.time.temporal.ChronoUnit;
 import java.util.UUID;

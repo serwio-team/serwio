@@ -4,9 +4,11 @@
 
 Z katalogu `serwio-backend` uruchom `./mvnw clean verify` na JDK 21. Raport JaCoCo
 w formatach HTML i XML jest w `target/site/jacoco`. Testy jednostkowe obejmują
-reguły domenowe i walidatory. Testy API z MockMvc sprawdzają uprawnienia, zapis,
-filtry i współbieżność. Scenariusze `ServiceOrderFlowTest` uruchamiają backend
-na losowym porcie lokalnym i używają trzech sesji HTTP z rzeczywistym CSRF.
+reguły domenowe i walidatory (`tests/unit/backend`). Testy API z MockMvc
+sprawdzają uprawnienia, zapis, filtry i współbieżność (`tests/rest/backend`).
+Scenariusze HTTP i testy zapisu danych są w `tests/integration/backend`.
+`ServiceOrderFlowTest` uruchamia backend na losowym porcie lokalnym i używa
+niezależnych sesji HTTP z tokenem CSRF.
 
 Oba scenariusze A–Z zaczynają się od rejestracji nowego właściciela. Obejmują
 utworzenie obiektu, przydział, potwierdzenie terminu, wykonanie wizyty, finalizację

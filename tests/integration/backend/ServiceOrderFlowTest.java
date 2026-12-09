@@ -142,8 +142,9 @@ class ServiceOrderFlowTest {
                 "name", "Urządzenie rezerwacji " + suffix,
                 "type", "AC")).path("id").asText();
 
-        var branchId = company.get("/api/branches").get(0).path("id").asText();
-        var technicianId = company.get("/api/technicians").get(0).path("id").asText();
+        var technicianProfile = technician.get("/api/technicians/me");
+        var branchId = technicianProfile.path("branchId").asText();
+        var technicianId = technicianProfile.path("id").asText();
         var start = LocalDate.now(WARSAW).plusDays(3).atTime(9, 0).atZone(WARSAW).toOffsetDateTime();
         owner.put("/api/locations/" + locationId + "/availability", 200, Map.of("days", List.of(Map.of(
                 "dayOfWeek", start.getDayOfWeek().getValue(),

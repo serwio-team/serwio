@@ -9,6 +9,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import serwio.exception.FieldValidationException;
 import serwio.location.dto.AvailabilityRequest;
 import serwio.location.model.Location;
 import serwio.location.model.LocationAvailability;
@@ -77,7 +78,8 @@ class ServicesLocationAvailabilityNormalizationTest {
                 new AvailabilityRequest.Day(1, List.of(new AvailabilityRequest.Interval("13:00", "18:00")))
         ));
         assertThatThrownBy(() -> service.replace(locationId, duplicate))
-                .hasMessageContaining("Dzień tygodnia nie może się powtarzać");
+                .isInstanceOfSatisfying(FieldValidationException.class, error -> assertThat(error.getErrors())
+                        .containsEntry("days[1].dayOfWeek", List.of("Dzień tygodnia nie może się powtarzać.")));
 
         var overlap = new AvailabilityRequest(List.of(
                 new AvailabilityRequest.Day(2, List.of(
@@ -86,7 +88,9 @@ class ServicesLocationAvailabilityNormalizationTest {
                 ))
         ));
         assertThatThrownBy(() -> service.replace(locationId, overlap))
-                .hasMessageContaining("nakładać");
+                .isInstanceOfSatisfying(FieldValidationException.class, error -> assertThat(error.getErrors())
+                        .containsEntry("days[0].intervals[0].from", List.of("Przedziały dostępności nie mogą się nakładać."))
+                        .containsEntry("days[0].intervals[1].from", List.of("Przedziały dostępności nie mogą się nakładać.")));
     }
 
     private List<LocationAvailability> captor() {

@@ -23,6 +23,8 @@ import serwio.security.CurrentUser;
 @Transactional(readOnly = true)
 public class ServiceObjectService {
     private final ServiceObjectRepository objects;
+    private final ServiceObjectQrCodeService qrCodes;
+    private final QrReplacementReadService qrReplacements;
     private final LocationRepository locations;
     private final CurrentUser currentUser;
 
@@ -84,11 +86,14 @@ public class ServiceObjectService {
     }
 
     private ServiceObjectResponse toResponse(ServiceObject object) {
+        var qrCode = qrCodes.status(object);
+        var replacement = qrReplacements.state(object);
         return new ServiceObjectResponse(object.getId(), object.getLocation().getId(),
                 object.getLocation().getName(), object.getName(), object.getType(), object.getDescription(),
                 object.getManufacturer(), object.getModel(), object.getSerialNumber(), object.getAttributes(),
                 object.getPublicId(), object.getQrGeneratedAt(), Boolean.TRUE.equals(object.getActive()),
-                object.getCreatedAt());
+                object.getCreatedAt(), !qrCode.generated(), qrCode,
+                replacement.requested(), replacement.replacementUnconfirmed(), replacement.openRequest());
     }
 
     private ResourceNotFoundException notFound(UUID id) {

@@ -18,5 +18,10 @@ public record ServiceObjectResponse(
         UUID publicId,
         OffsetDateTime qrGeneratedAt,
         boolean active,
-        OffsetDateTime createdAt
+        OffsetDateTime createdAt,
+        boolean qrWillBeGenerated,
+        QrCodeStatusResponse qrCode,
+        boolean qrReplacementRequested,
+        boolean replacementQrUnconfirmed,
+        QrReplacementRequestResponse qrReplacementRequest
 ) {}

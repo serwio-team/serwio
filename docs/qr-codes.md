@@ -73,3 +73,26 @@ Dla aktywnego kodu odpowiedź skanu zawiera `serviceObjectName`. Pokaż komunika
 ## Ostrzeżenie na liście zleceń
 
 W odpowiedzi `GET /api/service-orders` dla firmy serwisowej `qrUnconfirmed` ma wartość `true`, gdy aktywny kod wymaga potwierdzenia naklejenia. Po potwierdzeniu albo przy braku aktywnego kodu ma wartość `false`. Flaga jest przeznaczona dla listy firmy serwisowej i można na jej podstawie pokazać ostrzeżenie „Kod niepotwierdzony”. Serwisant może zakończyć wizytę, gdy ostrzeżenie jest nadal aktywne.
+
+## Prośba właściciela o wymianę
+
+`POST /api/service-objects/{id}/qr-replacement-requests` pozwala właścicielowi zgłosić prośbę dla jego urządzenia z wygenerowanym kodem, także bez aktywnego zlecenia. Żądanie wymaga tokenu CSRF. Ciało jest opcjonalne i może zawierać pole `description`.
+
+`201` zawiera identyfikatory prośby, urządzenia i autora, opis oraz datę zgłoszenia. `closedAt` ma wartość `null` dla otwartej prośby. `409` z kodem `QR_REPLACEMENT_ALREADY_REQUESTED` wskazuje, że prośba jest już otwarta. `QR_CODE_NOT_GENERATED` oznacza, że urządzenie nie ma kodu do wymiany. Obce lub nieaktywne urządzenie daje `404`.
+
+## Wymiana kodu przez serwisanta
+
+`POST /api/qr-codes/{publicId}/replace` przyjmuje aktualny identyfikator kodu i wymaga tokenu CSRF. Może go wywołać serwisant z aktualnym dostępem do zlecenia, który jest w obsadzie wizyty `DRAFT`, `CONFIRMED` lub `IN_PROGRESS`. Otwarta prośba właściciela jest opcjonalna.
+
+`200` zwraca nowy `publicId` i `qrCode`. Backend w jednej transakcji zapisuje nowy kod, unieważnia stary i zamyka otwartą prośbę. W zamkniętej prośbie `replacementPublicId` wskazuje nowy kod. Nowy kod wymaga odrębnego potwierdzenia naklejenia przez `POST /api/qr-codes/{publicId}/confirm`. Powtórne żądanie z identyfikatorem wymienionego kodu zwraca `404`.
+
+## Historia i stan wymiany
+
+`GET /api/service-objects/{id}/qr-history` udostępnia historię firmie serwisowej powiązanej ze zleceniem urządzenia. `codes` zawiera kody od najnowszego wraz z ich stanem, powiązaniem z poprzednim kodem oraz datami i identyfikatorami osób, które wygenerowały, potwierdziły i unieważniły kod. `requests` zawiera prośby od najnowszej wraz z opisem, autorem, datą zamknięcia i identyfikatorem kodu użytego przy wymianie.
+
+Szczegóły urządzenia, szczegóły zlecenia oraz lista zleceń zwracają obie flagi.
+
+- `qrReplacementRequested` ma wartość `true`, gdy istnieje otwarta prośba.
+- `replacementQrUnconfirmed` ma wartość `true`, gdy aktualny kod powstał w wyniku wymiany i nadal wymaga potwierdzenia naklejenia.
+
+W szczegółach właściwość `qrReplacementRequest` zawiera bieżącą prośbę, jeśli jest otwarta. Serwisant widzi stan i opis prośby przy aktualnie dostępnym zleceniu. `canReplaceQr` w szczegółach dla serwisanta wskazuje, czy może użyć akcji wymiany z bieżącym kodem. Na liście firmy serwisowej pozostaje dostępna flaga `qrUnconfirmed` dla każdego aktywnego kodu oczekującego na naklejenie.

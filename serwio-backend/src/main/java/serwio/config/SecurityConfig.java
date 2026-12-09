@@ -33,7 +33,8 @@ public class SecurityConfig {
                         .requestMatchers("/api/csrf").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/qr-codes/*")
                                 .hasAnyRole("ASSET_OWNER", "SERVICE_COMPANY", "TECHNICIAN")
-                        .requestMatchers(HttpMethod.POST, "/api/qr-codes/*/confirm").hasRole("TECHNICIAN")
+                        .requestMatchers(HttpMethod.POST, "/api/qr-codes/*/confirm", "/api/qr-codes/*/replace")
+                                .hasRole("TECHNICIAN")
                         .requestMatchers(HttpMethod.POST, "/api/service-orders").hasRole("ASSET_OWNER")
                         .requestMatchers(HttpMethod.POST, "/api/service-orders/*/cancel", "/api/service-orders/*/close")
                                 .hasRole("SERVICE_COMPANY")
@@ -69,6 +70,8 @@ public class SecurityConfig {
                         .requestMatchers("/api/service-orders", "/api/service-orders/**").denyAll()
                         .requestMatchers("/api", "/api/users/me", "/api/users/me/password").authenticated()
                         .requestMatchers("/api/owners/me").hasRole("ASSET_OWNER")
+                        .requestMatchers(HttpMethod.POST, "/api/service-objects/*/qr-replacement-requests").hasRole("ASSET_OWNER")
+                        .requestMatchers(HttpMethod.GET, "/api/service-objects/*/qr-history").hasRole("SERVICE_COMPANY")
                         .requestMatchers("/api/technicians/me").hasRole("TECHNICIAN")
                         .requestMatchers("/api/companies/me", "/api/companies/me/summary", "/api/branches",
                                 "/api/branches/**", "/api/technicians", "/api/technicians/**")

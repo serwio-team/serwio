@@ -119,6 +119,15 @@ class ServiceOrderQrGenerationTest extends OrderApiFixture {
     }
 
     @Test
+    void seedKeepsOneExampleReplacementRequest() throws Exception {
+        seed.run();
+        assertThat(jdbc.queryForObject("""
+                select count(*) from qr_replacement_request r join service_object o on o.id = r.service_object_id
+                where o.serial_number = 'DEMO-QR-002' and o.public_id is not null and r.closed_at is null
+                """, Integer.class)).isEqualTo(1);
+    }
+
+    @Test
     void showsTheGenerationNoticeAndTheCurrentConfirmationState() throws Exception {
         var session = ownerWithAvailability();
         var objectPath = "/api/service-objects/" + serviceObject.getId();

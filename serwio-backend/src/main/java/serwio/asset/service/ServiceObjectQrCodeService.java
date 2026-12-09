@@ -7,6 +7,7 @@ import java.util.Collection;
 import java.util.HashSet;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Predicate;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -14,8 +15,10 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import serwio.account.model.UserAccount;
 import serwio.asset.dto.QrCodeStatusResponse;
+import serwio.asset.dto.QrReplacementResponse;
 import serwio.asset.model.ServiceObject;
 import serwio.asset.model.ServiceObjectQrCode;
+import serwio.asset.repository.QrReplacementRequestRepository;
 import serwio.asset.repository.ServiceObjectQrCodeRepository;
 import serwio.asset.repository.ServiceObjectRepository;
 import serwio.exception.ResourceNotFoundException;
@@ -28,6 +31,7 @@ import serwio.technician.repository.TechnicianRepository;
 @RequiredArgsConstructor
 public class ServiceObjectQrCodeService {
     private final ServiceObjectQrCodeRepository qrCodes;
+    private final QrReplacementRequestRepository replacementRequests;
     private final ServiceObjectRepository objects;
     private final ServiceOrderRepository orders;
     private final TechnicianRepository technicians;
@@ -73,13 +77,12 @@ public class ServiceObjectQrCodeService {
         var userId = currentUser.id();
         var object = objects.findForUpdateByPublicIdAndActiveTrueAndQrGeneratedAtIsNotNull(publicId)
                 .orElseThrow(ServiceObjectQrCodeService::unavailableForConfirmation);
-        requireActiveVisit(object.getId(), userId);
-
-        var code = qrCodes.findByPublicId(publicId)
-                .orElseGet(() -> saveActiveCode(object, publicId, object.getQrGeneratedAt(), null));
-        if (code.getStatus() != ServiceObjectQrCode.Status.ACTIVE || !object.getId().equals(code.getServiceObject().getId())) {
+        if (!lockEligibleOrder(orders.findOrdersForQrConfirmation(object.getId(), userId), userId,
+                orderId -> orders.canConfirmQrForOrder(orderId, userId))) {
             throw unavailableForConfirmation();
         }
+
+        var code = activeCode(object);
         if (code.getConfirmedAt() == null) {
             var technician = technicians.findByUserId(userId)
                     .orElseThrow(ServiceObjectQrCodeService::unavailableForConfirmation);
@@ -89,19 +92,61 @@ public class ServiceObjectQrCodeService {
         return status(object.getQrGeneratedAt(), code);
     }
 
-    private void requireActiveVisit(UUID objectId, UUID userId) {
-        for (var orderId : orders.findOrdersForQrConfirmation(objectId, userId)) {
+    @Transactional
+    public QrReplacementResponse replace(UUID publicId) {
+        var userId = currentUser.id();
+        var object = objects.findForUpdateByPublicIdAndActiveTrueAndQrGeneratedAtIsNotNull(publicId)
+                .orElseThrow(ServiceObjectQrCodeService::unavailableForReplacement);
+        if (!lockEligibleOrder(orders.findOrdersForQrReplacement(object.getId(), userId), userId,
+                orderId -> orders.canReplaceQrForOrder(orderId, userId))) {
+            throw unavailableForReplacement();
+        }
+
+        var previous = activeCode(object);
+        var actor = technicians.findByUserId(userId)
+                .orElseThrow(ServiceObjectQrCodeService::unavailableForReplacement).getUser();
+        var now = OffsetDateTime.now(ZoneOffset.UTC).truncatedTo(ChronoUnit.MICROS);
+        previous.setStatus(ServiceObjectQrCode.Status.REVOKED);
+        previous.setRevokedAt(now);
+        previous.setRevokedByUser(actor);
+
+        var newPublicId = UUID.randomUUID();
+        var replacement = saveActiveCode(object, newPublicId, now, actor);
+        replacement.setPreviousCode(previous);
+        object.setPublicId(newPublicId);
+        object.setQrGeneratedAt(now);
+        replacementRequests.findByServiceObjectIdAndClosedAtIsNull(object.getId())
+                .ifPresent(request -> request.close(replacement, now));
+        return new QrReplacementResponse(newPublicId, status(now, replacement));
+    }
+
+    private ServiceObjectQrCode activeCode(ServiceObject object) {
+        var publicId = object.getPublicId();
+        var code = qrCodes.findByPublicId(publicId)
+                .orElseGet(() -> saveActiveCode(object, publicId, object.getQrGeneratedAt(), null));
+        if (code.getStatus() != ServiceObjectQrCode.Status.ACTIVE || !object.getId().equals(code.getServiceObject().getId())) {
+            throw new ResourceNotFoundException("Nie znaleziono aktywnego kodu QR.");
+        }
+        return code;
+    }
+
+    private boolean lockEligibleOrder(Collection<UUID> candidates, UUID userId, Predicate<UUID> stillEligible) {
+        for (var orderId : candidates) {
             // Zmiany wizyty również blokują zlecenie. Po uzyskaniu blokady sprawdź stan ponownie.
             if (orders.findForUpdateByIdForTechnician(orderId, userId).isPresent()
-                    && orders.canConfirmQrForOrder(orderId, userId)) {
-                return;
+                    && stillEligible.test(orderId)) {
+                return true;
             }
         }
-        throw unavailableForConfirmation();
+        return false;
     }
 
     private static ResourceNotFoundException unavailableForConfirmation() {
         return new ResourceNotFoundException("Nie znaleziono kodu QR dostępnego do potwierdzenia.");
+    }
+
+    private static ResourceNotFoundException unavailableForReplacement() {
+        return new ResourceNotFoundException("Nie znaleziono kodu QR dostępnego do wymiany.");
     }
 
     @Transactional(propagation = Propagation.MANDATORY)

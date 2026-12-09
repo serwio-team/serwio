@@ -16,7 +16,9 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import serwio.account.model.UserAccount;
 import serwio.account.repository.UserAccountRepository;
+import serwio.asset.model.QrReplacementRequest;
 import serwio.asset.model.ServiceObject;
+import serwio.asset.repository.QrReplacementRequestRepository;
 import serwio.asset.repository.ServiceObjectRepository;
 import serwio.asset.service.ServiceObjectQrCodeService;
 import serwio.company.model.ServiceBranch;
@@ -48,6 +50,7 @@ public class SeedConfig {
     private final LocationRepository locations;
     private final ServiceObjectRepository objects;
     private final ServiceObjectQrCodeService qrCodes;
+    private final QrReplacementRequestRepository qrReplacementRequests;
     private final ServiceCompanyRepository companies;
     private final ServiceBranchRepository branches;
     private final TechnicianRepository technicians;
@@ -72,6 +75,13 @@ public class SeedConfig {
                 seedDevice(location, "Centrala wentylacyjna", "VENTILATION", "Vents", "VUT", "DEMO-VT-001");
                 seedDevice(location, "Klimatyzator — aktywny kod QR", "AC", "Daikin", "Sensira", "DEMO-QR-001")
                         .ifPresent(device -> qrCodes.ensureActiveCode(device, account, now()));
+                seedDevice(location, "Klimatyzator — prośba o wymianę QR", "AC", "Daikin", "Sensira", "DEMO-QR-002")
+                        .ifPresent(device -> {
+                            var seededAt = now();
+                            qrCodes.ensureActiveCode(device, account, seededAt);
+                            qrReplacementRequests.save(new QrReplacementRequest(
+                                    device, account, "Naklejka kodu QR jest nieczytelna.", seededAt));
+                        });
                 return location.getId();
             });
             log.info("Dane startowe gotowe. Lokalizacja testowa — locationId: {}", locationId);

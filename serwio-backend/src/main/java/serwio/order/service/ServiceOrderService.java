@@ -15,6 +15,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 import serwio.account.repository.UserAccountRepository;
 import serwio.asset.repository.ServiceObjectRepository;
+import serwio.asset.service.ServiceObjectQrCodeService;
 import serwio.company.repository.ServiceCompanyRepository;
 import serwio.exception.ConflictException;
 import serwio.exception.ResourceNotFoundException;
@@ -34,6 +35,7 @@ public class ServiceOrderService {
     private final ServiceOrderRepository orders;
     private final OrderStatusHistoryRepository history;
     private final ServiceObjectRepository objects;
+    private final ServiceObjectQrCodeService qrCodes;
     private final ServiceCompanyRepository companies;
     private final LocationRepository locations;
     private final LocationAvailabilityRepository availability;
@@ -62,6 +64,7 @@ public class ServiceOrderService {
                     "Ustaw godziny dostępności tej lokalizacji, aby utworzyć zlecenie.");
         }
         var now = OffsetDateTime.now(ZoneOffset.UTC);
+        qrCodes.ensureActiveCode(object, account, now);
         var order = new ServiceOrder();
         order.setServiceObject(object);
         order.setServiceCompany(availableCompanies.getFirst());

@@ -6,6 +6,30 @@ import { Field } from '../components/Field';
 import type { OwnerRegistrationRequest } from '../types';
 import { BrandMark } from '../components/BrandMark';
 
+export function validateOwnerRegistration(data: OwnerRegistrationRequest): Record<string, string[]> {
+  const request = {
+    ...data,
+    firstName: data.firstName.trim(),
+    lastName: data.lastName.trim(),
+    email: data.email.trim(),
+  };
+  const invalid: Record<string, string[]> = {};
+  if (!request.firstName) invalid.firstName = ['Podaj imię.'];
+  else if (request.firstName.length > 127) invalid.firstName = ['Imię może mieć najwyżej 127 znaków.'];
+  if (!request.lastName) invalid.lastName = ['Podaj nazwisko.'];
+  else if (request.lastName.length > 127) invalid.lastName = ['Nazwisko może mieć najwyżej 127 znaków.'];
+  if (!request.email) invalid.email = ['Podaj adres e-mail.'];
+  else if (request.email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(request.email)) {
+    invalid.email = ['Podaj poprawny adres e-mail (do 254 znaków).'];
+  }
+  if (!request.password.trim()) invalid.password = ['Podaj hasło.'];
+  else if (request.password.length < 8 || request.password.length > 72) invalid.password = ['Hasło musi mieć od 8 do 72 znaków.'];
+  else if (new TextEncoder().encode(request.password).length > 72) invalid.password = ['Hasło może zajmować najwyżej 72 bajty UTF-8.'];
+  if (!request.confirmPassword) invalid.confirmPassword = ['Potwierdź hasło.'];
+  else if (request.password !== request.confirmPassword) invalid.confirmPassword = ['Hasła muszą być identyczne.'];
+  return invalid;
+}
+
 export function SignUpPage() {
   const navigate = useNavigate();
   const submitting = useRef(false);
@@ -24,20 +48,7 @@ export function SignUpPage() {
     event.preventDefault();
     if (submitting.current) return;
     const request = { ...data, firstName: data.firstName.trim(), lastName: data.lastName.trim(), email: data.email.trim() };
-    const invalid: Record<string, string[]> = {};
-    if (!request.firstName) invalid.firstName = ['Podaj imię.'];
-    else if (request.firstName.length > 127) invalid.firstName = ['Imię może mieć najwyżej 127 znaków.'];
-    if (!request.lastName) invalid.lastName = ['Podaj nazwisko.'];
-    else if (request.lastName.length > 127) invalid.lastName = ['Nazwisko może mieć najwyżej 127 znaków.'];
-    if (!request.email) invalid.email = ['Podaj adres e-mail.'];
-    else if (request.email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(request.email)) {
-      invalid.email = ['Podaj poprawny adres e-mail (do 254 znaków).'];
-    }
-    if (!request.password.trim()) invalid.password = ['Podaj hasło.'];
-    else if (request.password.length < 8 || request.password.length > 72) invalid.password = ['Hasło musi mieć od 8 do 72 znaków.'];
-    else if (new TextEncoder().encode(request.password).length > 72) invalid.password = ['Hasło może zajmować najwyżej 72 bajty UTF-8.'];
-    if (!request.confirmPassword) invalid.confirmPassword = ['Potwierdź hasło.'];
-    else if (request.password !== request.confirmPassword) invalid.confirmPassword = ['Hasła muszą być identyczne.'];
+    const invalid = validateOwnerRegistration(request);
     setErrors(invalid);
     setError(null);
     if (Object.keys(invalid).length) return;

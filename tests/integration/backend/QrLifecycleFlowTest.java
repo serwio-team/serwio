@@ -1,0 +1,163 @@
+package serwio.integration.flow;
+
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import org.junit.jupiter.api.Test;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.when;
+
+class QrLifecycleFlowTest extends HttpFlowFixture {
+    @Test
+    void generatesScansAndReplacesTheCodeAcrossTwoOrders() throws Exception {
+        when(visitClock.getZone()).thenReturn(ZoneOffset.UTC);
+        when(visitClock.instant()).thenAnswer(invocation -> Instant.now());
+        var users = users();
+        var owner = users.owner();
+        var company = users.company();
+        var technician = users.technician();
+        var start = LocalDate.now(WARSAW).plusDays(5).atTime(9, 0).atZone(WARSAW).toOffsetDateTime();
+        var objectId = createDevice(owner, start);
+        var objectPath = "/api/service-objects/" + objectId;
+        var panelPath = objectPath + "/panel";
+        assertThat(owner.get(objectPath).path("qrWillBeGenerated").asBoolean()).isTrue();
+
+        var first = owner.post("/api/service-orders", 201, orderRequest(objectId, "REPAIR"));
+        var firstId = first.path("id").asText();
+        var firstPath = "/api/service-orders/" + firstId;
+        assertThat(first.path("firstOrder").asBoolean()).isTrue();
+        assertThat(first.path("qrCode").path("generated").asBoolean()).isTrue();
+        var originalCode = owner.get(objectPath).path("publicId").asText();
+        var originalPath = "/api/qr-codes/" + originalCode;
+        assertThat(company.get(firstPath).path("qrLabel").path("path").asText()).isEqualTo("/o/" + originalCode);
+        assertThat(owner.get(originalPath).path("target").asText()).isEqualTo("OWNER_DEVICE");
+        assertThat(company.get(originalPath).path("target").asText()).isEqualTo("DEVICE_PANEL");
+        api().request("GET", originalPath, 401, null, null);
+        technician.request("GET", originalPath, 404, null, null);
+
+        var firstVisit = scheduleVisit(users, firstPath, start);
+        var scanned = technician.get(originalPath);
+        assertThat(scanned.path("serviceObjectId").asText()).isEqualTo(objectId);
+        assertThat(scanned.path("canConfirmApplication").asBoolean()).isTrue();
+        assertThat(technician.get(panelPath).path("currentOrder").path("id").asText()).isEqualTo(firstId);
+        assertThat(technician.post(originalPath + "/confirm", 200, null).path("confirmed").asBoolean()).isTrue();
+        assertThat(technician.get(originalPath).path("canConfirmApplication").asBoolean()).isFalse();
+        finishAndReport(users, firstPath, firstVisit, panelPath, start);
+
+        var request = owner.post(objectPath + "/qr-replacement-requests", 201,
+                Map.of("description", "Naklejka uszkodzona po naprawie"));
+        var requestId = request.path("id").asText();
+        assertThat(owner.get(objectPath).path("qrReplacementRequested").asBoolean()).isTrue();
+
+        var second = owner.post("/api/service-orders", 201, orderRequest(objectId, "INSPECTION"));
+        var secondId = second.path("id").asText();
+        var secondPath = "/api/service-orders/" + secondId;
+        assertThat(second.path("firstOrder").asBoolean()).isFalse();
+        assertThat(company.get(secondPath).path("qrLabel").path("path").asText()).isEqualTo("/o/" + originalCode);
+        scheduleVisit(users, secondPath, start.plusHours(3));
+        var details = technician.get(secondPath);
+        assertThat(details.path("canReplaceQr").asBoolean()).isTrue();
+        assertThat(details.path("qrReplacementRequest").path("id").asText()).isEqualTo(requestId);
+
+        var replacement = technician.post(originalPath + "/replace", 200, null);
+        var replacementCode = replacement.path("publicId").asText();
+        var replacementPath = "/api/qr-codes/" + replacementCode;
+        assertThat(replacementCode).isNotBlank().isNotEqualTo(originalCode);
+        assertThat(technician.get(originalPath).path("status").asText()).isEqualTo("REVOKED");
+        assertThat(technician.get(replacementPath).path("status").asText()).isEqualTo("ACTIVE");
+        assertThat(technician.get(replacementPath).path("canConfirmApplication").asBoolean()).isTrue();
+        var afterReplacement = company.get(secondPath);
+        assertThat(afterReplacement.path("qrLabel").path("path").asText()).isEqualTo("/o/" + replacementCode);
+        assertThat(afterReplacement.path("qrReplacementRequested").asBoolean()).isFalse();
+        assertThat(afterReplacement.path("replacementQrUnconfirmed").asBoolean()).isTrue();
+
+        technician.post(replacementPath + "/confirm", 200, null);
+        assertThat(company.get(secondPath).path("replacementQrUnconfirmed").asBoolean()).isFalse();
+        var history = company.get(objectPath + "/qr-history");
+        assertThat(history.path("codes")).hasSize(2);
+        assertThat(history.path("codes").path(0).path("previousPublicId").asText()).isEqualTo(originalCode);
+        assertThat(history.path("codes").path(0).path("confirmedAt").isString()).isTrue();
+        assertThat(history.path("codes").path(1).path("status").asText()).isEqualTo("REVOKED");
+        assertThat(history.path("requests")).hasSize(1);
+        assertThat(history.path("requests").path(0).path("closedAt").isString()).isTrue();
+        assertThat(history.path("requests").path(0).path("replacementPublicId").asText()).isEqualTo(replacementCode);
+        var panel = technician.get(panelPath);
+        assertThat(panel.path("currentOrder").path("id").asText()).isEqualTo(secondId);
+        assertThat(panel.path("orderHistory").path(0).path("id").asText()).isEqualTo(firstId);
+        assertThat(panel.path("finalReports").path(0).path("serviceOrderId").asText()).isEqualTo(firstId);
+    }
+
+    private Users users() throws Exception {
+        var owner = api();
+        owner.login("owner@example.com", COMPANY_PASSWORD);
+        var company = api();
+        company.login("company@example.com", COMPANY_PASSWORD);
+        var suffix = UUID.randomUUID().toString();
+        var branchId = company.post("/api/branches", 201, Map.of("name", "Oddział QR " + suffix)).path("id").asText();
+        var email = "qr-technician-" + suffix + "@example.com";
+        var technicianId = company.post("/api/technicians", 201, Map.of("email", email, "displayName", "Serwisant QR",
+                "branchId", branchId, "password", TEMPORARY_PASSWORD)).path("id").asText();
+        var enrollment = api();
+        enrollment.login(email, TEMPORARY_PASSWORD);
+        enrollment.put("/api/users/me/password", 204, Map.of("currentPassword", TEMPORARY_PASSWORD,
+                "newPassword", TECHNICIAN_PASSWORD));
+        var technician = api();
+        technician.login(email, TECHNICIAN_PASSWORD);
+        return new Users(owner, company, technician, technicianId);
+    }
+
+    private static String createDevice(Api owner, OffsetDateTime start) throws Exception {
+        var locationId = owner.post("/api/locations", 201, Map.of(
+                "name", "Lokalizacja QR", "addressLine", "Testowa 1", "city", "Warszawa",
+                "postalCode", "00-001", "country", "PL", "timezone", WARSAW.getId())).path("id").asText();
+        owner.put("/api/locations/" + locationId + "/availability", 200, Map.of("days", List.of(Map.of(
+                "dayOfWeek", start.getDayOfWeek().getValue(),
+                "intervals", List.of(Map.of("from", "08:00", "to", "16:00"))))));
+        return owner.post("/api/service-objects", 201, Map.of("locationId", locationId,
+                "name", "Klimatyzator QR", "type", "AC")).path("id").asText();
+    }
+
+    private static Map<String, String> orderRequest(String objectId, String type) {
+        return Map.of("serviceObjectId", objectId, "orderType", type, "description", "Sprawdzenie klimatyzatora.");
+    }
+
+    private static String scheduleVisit(Users users, String orderPath, OffsetDateTime start) throws Exception {
+        var staffing = List.of(users.technicianId());
+        users.company().put(orderPath + "/assignment", 200, Map.of("expectedVersion", 0,
+                "branchIds", List.of(), "technicianIds", staffing, "coordinatorTechnicianId", users.technicianId()));
+        var visit = users.company().post(orderPath + "/visits", 201,
+                Map.of("technicianIds", staffing, "coordinatorTechnicianId", users.technicianId()));
+        var path = orderPath + "/visits/" + visit.path("id").asText();
+        var proposal = users.technician().post(path + "/proposals", 200,
+                Map.of("startsAt", start.toString(), "endsAt", start.plusHours(1).toString()));
+        var proposalId = proposal.path("currentProposal").path("id").asText();
+        users.owner().post(path + "/proposals/" + proposalId + "/accept", 200, null);
+        return path;
+    }
+
+    private void finishAndReport(Users users, String orderPath, String visitPath, String panelPath, OffsetDateTime start)
+            throws Exception {
+        var technician = users.technician();
+        when(visitClock.instant()).thenReturn(start.toInstant());
+        technician.post(visitPath + "/start", 200, null);
+        when(visitClock.instant()).thenReturn(start.plusMinutes(25).toInstant());
+        technician.post(visitPath + "/complete", 200, Map.of("outcome", "COMPLETED"));
+        var reportPath = orderPath + "/report";
+        technician.put(reportPath, 200, Map.of("actionsDone", "Czyszczenie",
+                "diagnosis", "Zanieczyszczony filtr", "resolution", "Wyczyszczono filtr"));
+        assertThat(technician.get(panelPath).path("finalReports")).isEmpty();
+        when(visitClock.instant()).thenReturn(start.plusMinutes(30).toInstant());
+        var report = technician.post(reportPath + "/finalize", 200, null);
+        when(visitClock.instant()).thenReturn(start.plusMinutes(35).toInstant());
+        users.company().post(orderPath + "/close", 200, null);
+        assertThat(users.company().get(panelPath).path("finalReports").path(0).path("id").asText())
+                .isEqualTo(report.path("id").asText());
+    }
+
+    private record Users(Api owner, Api company, Api technician, String technicianId) {}
+}

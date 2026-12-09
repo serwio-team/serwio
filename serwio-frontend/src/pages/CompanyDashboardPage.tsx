@@ -5,7 +5,7 @@ import { ErrorState, PageHeader } from '../components/DataState';
 import { useCompanySummary, useCurrentCompany } from '../queries';
 import type { CompanySummaryResponse } from '../types';
 
-function pendingMessage(n: number): string {
+export function pendingMessage(n: number): string {
   if (n === 1) return '1 serwisant nie zmienił jeszcze hasła startowego.';
   const few = n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14);
   return few

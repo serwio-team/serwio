@@ -65,7 +65,7 @@ jobs:
           java-version: '21'
           cache: maven
           cache-dependency-path: serwio-backend/pom.xml
-      - run: ./mvnw --batch-mode --no-transfer-progress -Dtest=ServiceOrderFlowTest test
+      - run: ./mvnw --batch-mode --no-transfer-progress -Dtest=ServiceOrderFlowTest,QrLifecycleFlowTest test
         env:
           SERWIO_E2E_H2: 'false'
           SERWIO_E2E_DB_URL: jdbc:postgresql://127.0.0.1:${{ job.services.postgres.ports['5432'] }}/serwio_e2e

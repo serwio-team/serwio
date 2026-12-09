@@ -4,13 +4,19 @@
 
 Z katalogu `serwio-backend` uruchom `./mvnw clean verify` na JDK 21. Raport JaCoCo
 w formatach HTML i XML jest w `target/site/jacoco`. Testy jednostkowe obejmują
-reguły domenowe i walidatory. Testy API z MockMvc sprawdzają uprawnienia, zapis,
-filtry i współbieżność. Scenariusze `ServiceOrderFlowTest` uruchamiają backend
-na losowym porcie lokalnym i używają trzech sesji HTTP z rzeczywistym CSRF.
+reguły domenowe i walidatory (`tests/unit/backend`). Testy API z MockMvc
+sprawdzają uprawnienia, zapis, filtry i współbieżność (`tests/rest/backend`).
+Scenariusze HTTP i testy zapisu danych są w `tests/integration/backend`.
+`ServiceOrderFlowTest` uruchamia backend na losowym porcie lokalnym i używa
+niezależnych sesji HTTP z tokenem CSRF.
 
 Oba scenariusze A–Z zaczynają się od rejestracji nowego właściciela. Obejmują
 utworzenie obiektu, przydział, potwierdzenie terminu, wykonanie wizyty, finalizację
 raportu oraz zamknięcie z odczytem historii. Przypadek przeglądu wymaga drugiej wizyty.
+
+`QrLifecycleFlowTest` sprawdza generowanie i ponowne użycie kodu, dostęp po
+skanie, potwierdzenie naklejenia, panel z finalnym raportem, zgłoszenie
+wymiany, unieważnienie starego kodu i potwierdzenie nowego.
 
 Domyślnie testy korzystają z H2. Żeby uruchomić scenariusze A–Z na PostgreSQL 17,
 wskaż pustą, odseparowaną bazę testową i uruchom polecenie poniżej. Aplikacja
@@ -21,7 +27,7 @@ SERWIO_E2E_H2=false \
 SERWIO_E2E_DB_URL=jdbc:postgresql://127.0.0.1:5432/serwio_e2e \
 SERWIO_E2E_DB_USER=serwio_e2e \
 SERWIO_E2E_DB_PASSWORD=serwio_e2e \
-./mvnw -Dtest=ServiceOrderFlowTest test
+./mvnw -Dtest=ServiceOrderFlowTest,QrLifecycleFlowTest test
 ```
 
 ## Frontend i CI
@@ -29,5 +35,5 @@ SERWIO_E2E_DB_PASSWORD=serwio_e2e \
 Z katalogu `serwio-frontend` uruchom `npm ci`, `npm test` i `npm run build` na
 Node.js 24. Ten sam zestaw uruchamia GitHub Actions przy zmianach w PR-ach,
 po wypchnięciu zmian na `main` i na żądanie. CI uruchamia także pełną regresję
-backendu i zapisuje raport `backend-coverage`. Osobne zadanie uruchamia test A–Z
+backendu i zapisuje raport `backend-coverage`. Osobne zadanie uruchamia scenariusze HTTP
 na izolowanym PostgreSQL 17.

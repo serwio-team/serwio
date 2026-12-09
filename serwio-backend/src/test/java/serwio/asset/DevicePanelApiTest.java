@@ -1,13 +1,17 @@
 package serwio.asset;
 
+import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.transaction.support.TransactionTemplate;
 import serwio.asset.service.ServiceObjectQrCodeService;
+import serwio.order.model.ServiceOrder;
+import serwio.report.model.ServiceReport;
 import serwio.testsupport.OrderApiFixture;
 
+import static org.hamcrest.Matchers.contains;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -82,8 +86,71 @@ class DevicePanelApiTest extends OrderApiFixture {
             mvc.perform(get(panelPath(serviceObject.getId())).session(reader))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.currentOrder").doesNotExist())
-                    .andExpect(jsonPath("$.qrCode.generated").value(false));
+                    .andExpect(jsonPath("$.qrCode.generated").value(false))
+                    .andExpect(jsonPath("$.orderHistory[*].id", contains(orderId.toString())))
+                    .andExpect(jsonPath("$.finalReports").isEmpty());
         }
+    }
+
+    @Test
+    void filtersOrderHistoryAndFinalReportsByObjectAndOrderAccess() throws Exception {
+        var company = login(companyA);
+        var technician = login(technicianLogin);
+        var assignment = body(0, List.of(), List.of(t1.getId()), t1.getId());
+        put(company, assignment).andExpect(status().isOk());
+        var current = orders.findById(orderId).orElseThrow();
+        var draft = createReport(current, "Diagnoza robocza", null);
+
+        var visible = newOrder(firmA, "NEW", serviceObject);
+        put(company, assignment, visible.getId()).andExpect(status().isOk());
+        closeHistoricalOrder(visible, 2);
+        var visibleReport = createReport(visible, "Wymieniony filtr", now().minusDays(1));
+
+        var companyOnly = newOrder(firmA, "NEW", serviceObject);
+        closeHistoricalOrder(companyOnly, 3);
+        var companyReport = createReport(companyOnly, "Naprawa przewodu", now().minusHours(2));
+        var foreignOrder = newOrder(firmB, "NEW", serviceObject);
+        closeHistoricalOrder(foreignOrder, 4);
+        createReport(foreignOrder, "Raport innej firmy", now().minusHours(1));
+
+        var otherDevice = objectAtNewLocation(owners.findByUserId(owner.getId()).orElseThrow(), "Drugie urządzenie");
+        var unrelatedOrder = newOrder(firmA, "NEW", otherDevice);
+        closeHistoricalOrder(unrelatedOrder, 5);
+        createReport(unrelatedOrder, "Raport innego urządzenia", now().minusHours(3));
+
+        mvc.perform(get(orderPath(orderId) + "/report").session(technician))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.id").value(draft.getId().toString()));
+        mvc.perform(get(panelPath(serviceObject.getId())).session(technician))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.currentOrder.id").value(orderId.toString()))
+                .andExpect(jsonPath("$.orderHistory[*].id", contains(visible.getId().toString())))
+                .andExpect(jsonPath("$.finalReports[*].id", contains(visibleReport.getId().toString())))
+                .andExpect(jsonPath("$.finalReports[0].serviceOrderId").value(visible.getId().toString()))
+                .andExpect(jsonPath("$.finalReports[0].diagnosis").value("Wymieniony filtr"))
+                .andExpect(jsonPath("$.finalReports[0].finalizedAt").isString());
+        mvc.perform(get(panelPath(serviceObject.getId())).session(company))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.orderHistory[*].id", contains(
+                        visible.getId().toString(), companyOnly.getId().toString())))
+                .andExpect(jsonPath("$.finalReports[*].id", contains(
+                        companyReport.getId().toString(), visibleReport.getId().toString())));
+    }
+
+    private void closeHistoricalOrder(ServiceOrder order, int ageInDays) {
+        jdbc.update("update service_order set current_status = 'CLOSED', created_at = ?, closed_at = ? where id = ?",
+                now().minusDays(ageInDays), now().plusSeconds(1), order.getId());
+    }
+
+    private ServiceReport createReport(ServiceOrder order, String diagnosis, OffsetDateTime finalizedAt) {
+        var report = new ServiceReport();
+        report.setServiceOrder(order);
+        report.setAuthorTechnician(t1);
+        report.setActionsDone("Przegląd urządzenia");
+        report.setDiagnosis(diagnosis);
+        report.setResolution("Urządzenie działa prawidłowo");
+        report.setCreatedAt(finalizedAt == null ? now() : finalizedAt.minusMinutes(1));
+        report.setFinalizedAt(finalizedAt);
+        return reports.saveAndFlush(report);
     }
 
     private static String panelPath(UUID objectId) {

@@ -8,7 +8,10 @@ import org.springframework.transaction.annotation.Transactional;
 import serwio.account.repository.UserAccountRepository;
 import serwio.asset.dto.DevicePanelResponse;
 import serwio.exception.ResourceNotFoundException;
+import serwio.order.model.ServiceOrder;
 import serwio.order.repository.ServiceOrderRepository;
+import serwio.report.dto.ServiceReportResponse;
+import serwio.report.repository.ServiceReportRepository;
 import serwio.security.CurrentUser;
 
 @Service
@@ -16,6 +19,7 @@ import serwio.security.CurrentUser;
 @Transactional(readOnly = true)
 public class DevicePanelService {
     private final ServiceOrderRepository orders;
+    private final ServiceReportRepository reports;
     private final ServiceObjectQrCodeService qrCodes;
     private final UserAccountRepository accounts;
     private final CurrentUser currentUser;
@@ -37,10 +41,15 @@ public class DevicePanelService {
         var location = object.getLocation();
         var current = visibleOrders.stream().filter(order -> order.getClosedAt() == null)
                 .findFirst().map(DevicePanelResponse.Order::from).orElse(null);
+        var history = visibleOrders.stream().filter(order -> current == null || !current.id().equals(order.getId()))
+                .map(DevicePanelResponse.Order::from).toList();
+        var visibleOrderIds = visibleOrders.stream().map(ServiceOrder::getId).toList();
+        var finalReports = reports.findAllByServiceOrderIdInAndFinalizedAtIsNotNullOrderByFinalizedAtDescIdAsc(
+                visibleOrderIds).stream().map(ServiceReportResponse::from).toList();
         return new DevicePanelResponse(object.getId(), object.getName(), object.getType(),
                 object.getManufacturer(), object.getModel(), object.getSerialNumber(),
                 new DevicePanelResponse.Location(location.getId(), location.getName(), location.getAddressLine(),
                         location.getCity(), location.getPostalCode(), location.getCountry(), location.getTimezone()),
-                current, qrCodes.status(object));
+                current, qrCodes.status(object), history, finalReports);
     }
 }

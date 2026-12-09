@@ -1,5 +1,7 @@
 package serwio.report.repository;
 
+import java.util.Collection;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -9,4 +11,6 @@ public interface ServiceReportRepository extends JpaRepository<ServiceReport, UU
     Optional<ServiceReport> findByServiceOrderId(UUID serviceOrderId);
 
     boolean existsByServiceOrderIdAndFinalizedAtIsNotNull(UUID serviceOrderId);
+    List<ServiceReport> findAllByServiceOrderIdInAndFinalizedAtIsNotNullOrderByFinalizedAtDescIdAsc(
+            Collection<UUID> serviceOrderIds);
 }

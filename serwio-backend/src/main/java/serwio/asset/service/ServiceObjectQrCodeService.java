@@ -7,14 +7,36 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import serwio.account.model.UserAccount;
+import serwio.asset.dto.QrCodeStatusResponse;
 import serwio.asset.model.ServiceObject;
 import serwio.asset.model.ServiceObjectQrCode;
 import serwio.asset.repository.ServiceObjectQrCodeRepository;
+import serwio.technician.model.Technician;
+import serwio.technician.repository.TechnicianRepository;
 
 @Service
 @RequiredArgsConstructor
 public class ServiceObjectQrCodeService {
     private final ServiceObjectQrCodeRepository qrCodes;
+    private final TechnicianRepository technicians;
+
+    @Transactional(readOnly = true)
+    public QrCodeStatusResponse status(ServiceObject object) {
+        var generatedAt = object.getQrGeneratedAt();
+        if (generatedAt == null || object.getPublicId() == null) {
+            return new QrCodeStatusResponse(false, null, false, null, null, null);
+        }
+        var code = qrCodes.findByPublicId(object.getPublicId()).orElse(null);
+        if (code == null || code.getConfirmedAt() == null) {
+            return new QrCodeStatusResponse(true, generatedAt, false, null, null, null);
+        }
+        var confirmedBy = code.getConfirmedByUser();
+        var confirmedById = confirmedBy == null ? null : confirmedBy.getId();
+        var confirmedByName = confirmedById == null ? null : technicians.findByUserId(confirmedById)
+                .map(Technician::getDisplayName)
+                .orElse(null);
+        return new QrCodeStatusResponse(true, generatedAt, true, code.getConfirmedAt(), confirmedById, confirmedByName);
+    }
 
     @Transactional(propagation = Propagation.MANDATORY)
     public void ensureActiveCode(ServiceObject object, UserAccount generatedBy, OffsetDateTime now) {

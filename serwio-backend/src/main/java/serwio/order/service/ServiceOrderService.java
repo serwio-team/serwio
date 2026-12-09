@@ -123,7 +123,8 @@ public class ServiceOrderService {
                 location.getId(), location.getName(), location.getAddressLine(), location.getCity(), location.getTimezone(),
                 owner.getId(), owner.getName(), order.getServiceCompany().getId(), order.getOrderType(),
                 order.getDescription(), order.getCurrentStatus(), order.getCreatedByUser().getId(), order.getCreatedAt(),
-                order.getClosedAt(), reports.existsByServiceOrderIdAndFinalizedAtIsNotNull(order.getId()));
+                order.getClosedAt(), reports.existsByServiceOrderIdAndFinalizedAtIsNotNull(order.getId()),
+                isFirstOrder(order), qrCodes.status(object));
     }
 
     private TechnicianServiceOrderResponse technicianResponse(ServiceOrder order) {
@@ -134,6 +135,13 @@ public class ServiceOrderService {
                 : new TechnicianServiceOrderResponse.Coordinator(technician.getId(), technician.getDisplayName());
         return new TechnicianServiceOrderResponse(order.getId(), object.getId(), object.getName(), location.getId(),
                 location.getName(), location.getAddressLine(), location.getCity(), location.getTimezone(),
-                order.getOrderType(), order.getDescription(), order.getCurrentStatus(), order.getCreatedAt(), coordinator);
+                order.getOrderType(), order.getDescription(), order.getCurrentStatus(), order.getCreatedAt(), coordinator,
+                isFirstOrder(order), qrCodes.status(object));
+    }
+
+    private boolean isFirstOrder(ServiceOrder order) {
+        return orders.findFirstByServiceObjectIdOrderByCreatedAtAscIdAsc(order.getServiceObject().getId())
+                .filter(first -> first.getId().equals(order.getId()))
+                .isPresent();
     }
 }

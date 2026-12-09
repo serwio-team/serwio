@@ -19,7 +19,9 @@ import serwio.testsupport.OrderApiFixture;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @TestPropertySource(properties = {"app.demo.seed.enabled=true", "app.demo.seed.password=test-password-123"})
@@ -114,6 +116,61 @@ class ServiceOrderQrGenerationTest extends OrderApiFixture {
 
         assertThat(demoObject().getPublicId()).isEqualTo(code.getPublicId());
         assertThat(codeCount(demo.getId())).isEqualTo(1);
+    }
+
+    @Test
+    void showsTheGenerationNoticeAndTheCurrentConfirmationState() throws Exception {
+        var session = ownerWithAvailability();
+        var objectPath = "/api/service-objects/" + serviceObject.getId();
+        mvc.perform(get(objectPath).session(session))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.qrWillBeGenerated").value(true))
+                .andExpect(jsonPath("$.qrCode.generated").value(false));
+
+        var orderUrl = createOrder(session).andExpect(status().isCreated())
+                .andExpect(jsonPath("$.firstOrder").value(true))
+                .andExpect(jsonPath("$.qrCode.generated").value(true))
+                .andExpect(jsonPath("$.qrCode.generatedAt").isString())
+                .andExpect(jsonPath("$.qrCode.confirmed").value(false))
+                .andReturn().getResponse().getHeader("Location");
+        createOrder(session).andExpect(status().isCreated()).andExpect(jsonPath("$.firstOrder").value(false));
+
+        var technician = accounts.findByEmail("technician@example.com").orElseThrow();
+        var confirmedAt = now().truncatedTo(ChronoUnit.SECONDS);
+        jdbc.update("update service_object_qr_code set confirmed_at = ?, confirmed_by_user_id = ? "
+                + "where service_object_id = ?", confirmedAt, technician.getId(), serviceObject.getId());
+
+        mvc.perform(get(objectPath).session(session))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.qrWillBeGenerated").value(false))
+                .andExpect(jsonPath("$.qrCode.confirmed").value(true))
+                .andExpect(jsonPath("$.qrCode.confirmedByUserId").value(technician.getId().toString()))
+                .andExpect(jsonPath("$.qrCode.confirmedAt").value(confirmedAt.format(
+                        java.time.format.DateTimeFormatter.ISO_OFFSET_DATE_TIME)));
+        mvc.perform(get(orderUrl).session(session))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.firstOrder").value(true))
+                .andExpect(jsonPath("$.qrCode.confirmed").value(true))
+                .andExpect(jsonPath("$.qrCode.confirmedByName").value("Serwisant testowy"));
+
+        var foreignOwner = login(account("ASSET_OWNER", "ACTIVE"));
+        mvc.perform(get(objectPath).session(foreignOwner)).andExpect(status().isNotFound());
+        mvc.perform(get(orderUrl).session(foreignOwner)).andExpect(status().isNotFound());
+    }
+
+    @Test
+    void countsOlderOrdersWithoutCodesInTheObjectHistory() throws Exception {
+        var historical = newOrder(companies.findAll().getFirst(), "CANCELLED", serviceObject);
+        jdbc.update("update service_order set created_at = ?, closed_at = ? where id = ?",
+                now().minusDays(2), now().minusDays(1), historical.getId());
+        var session = ownerWithAvailability();
+
+        createOrder(session).andExpect(status().isCreated())
+                .andExpect(jsonPath("$.firstOrder").value(false))
+                .andExpect(jsonPath("$.qrCode.generated").value(true));
+        mvc.perform(get(orderPath(historical.getId())).session(session))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.firstOrder").value(true));
     }
 
     private MockHttpSession ownerWithAvailability() throws Exception {

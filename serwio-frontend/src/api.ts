@@ -18,6 +18,7 @@ import type {
   LocationResponse,
   PasswordChangeRequest,
   QrHistoryResponse,
+  QrReplacementRequestResponse,
   ReportDraftRequest,
   ServiceBranchRequest,
   ServiceBranchResponse,
@@ -235,6 +236,12 @@ export const api = {
   updateServiceObject: (id: string, data: ServiceObjectRequest) =>
     mutate<ServiceObjectResponse>('PUT', `/api/service-objects/${encodeURIComponent(id)}`, data),
   deleteServiceObject: (id: string) => mutate<void>('DELETE', `/api/service-objects/${encodeURIComponent(id)}`),
+  requestQrReplacement: (id: string, description: string | null) =>
+    mutate<QrReplacementRequestResponse>(
+      'POST',
+      `/api/service-objects/${encodeURIComponent(id)}/qr-replacement-requests`,
+      { description },
+    ),
 
   listServiceOrders,
   createServiceOrder: (data: ServiceOrderRequest) => mutate<ServiceOrderResponse>('POST', '/api/service-orders', data),

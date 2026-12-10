@@ -4,6 +4,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { ApiError, errorMessage } from '../api';
 import { EmptyState, ErrorState } from '../components/DataState';
 import { ServiceObjectFormModal, serviceObjectTypeLabel } from '../components/ServiceObjectForm';
+import { ServiceObjectQrCard } from '../components/ServiceObjectQr';
 import { ServiceOrderCreateModal } from '../components/ServiceOrderForm';
 import { useLocation, useServiceObject } from '../queries';
 import type { ServiceObjectResponse } from '../types';
@@ -69,7 +70,10 @@ export function ServiceObjectDetailsPage() {
       )}
 
       {data ? (
-        <ObjectDetails object={data} />
+        <>
+          <ObjectDetails object={data} />
+          <ServiceObjectQrCard object={data} />
+        </>
       ) : (
         <section className="card details-card" aria-busy="true" aria-label="Ładowanie">
           <span className="skeleton skeleton-line" />

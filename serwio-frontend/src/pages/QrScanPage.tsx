@@ -3,6 +3,7 @@ import { Loader2, QrCode, SearchX, ServerCrash, ShieldAlert } from 'lucide-react
 import { Link, Navigate, useParams } from 'react-router-dom';
 import { ApiError, api } from '../api';
 import { FullPageMessage } from '../components/FullPageMessage';
+import { devicePanelPath } from '../routes';
 
 const PUBLIC_ID_PATTERN = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 
@@ -63,8 +64,9 @@ function QrScan({ publicId }: { publicId: string }) {
     );
   }
 
-  const devicePath = `/service-objects/${encodeURIComponent(code.serviceObjectId)}`;
-  const destination = code.target === 'DEVICE_PANEL' ? `${devicePath}/panel` : devicePath;
+  const destination = code.target === 'DEVICE_PANEL'
+    ? devicePanelPath(code.serviceObjectId)
+    : `/service-objects/${encodeURIComponent(code.serviceObjectId)}`;
   if (!code.canConfirmApplication || confirmation.isSuccess) {
     return <Navigate to={destination} replace />;
   }

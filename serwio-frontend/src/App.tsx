@@ -9,6 +9,7 @@ import { BranchDetailsPage } from './pages/BranchDetailsPage';
 import { BranchesPage } from './pages/BranchesPage';
 import { CompanyDashboardPage } from './pages/CompanyDashboardPage';
 import { CompanyOrdersPage } from './pages/CompanyOrdersPage';
+import { DevicePanelPage } from './pages/DevicePanelPage';
 import { LocationsPage } from './pages/LocationsPage';
 import { OrdersPage } from './pages/OrdersPage';
 import { QrScanPage } from './pages/QrScanPage';
@@ -39,6 +40,9 @@ export function App() {
         <Route element={<RequireRole standalone />}>
           <Route path="/o/:publicId" element={<QrScanPage />} />
         </Route>
+        <Route element={<RequireRole roles={['SERVICE_COMPANY', 'TECHNICIAN']} />}>
+          <Route path="/service-objects/:id/panel" element={<DevicePanelPage />} />
+        </Route>
         <Route element={<RequireRole role="ASSET_OWNER" />}>
           <Route path="/locations" element={<LocationsPage />} />
           <Route path="/service-objects" element={<ServiceObjectsPage />} />
@@ -65,7 +69,7 @@ export function App() {
   );
 }
 
-function RequireRole({ role, standalone = false }: { role?: string; standalone?: boolean }) {
+function RequireRole({ role, roles, standalone = false }: { role?: string; roles?: string[]; standalone?: boolean }) {
   const currentUser = useCurrentUser();
   const location = useLocation();
 
@@ -100,7 +104,15 @@ function RequireRole({ role, standalone = false }: { role?: string; standalone?:
     );
   }
   if (standalone) return <Outlet />;
-  if (currentUser.data.role !== role) {
+  if (roles && !roles.includes(currentUser.data.role)) {
+    return (
+      <FullPageMessage icon={<ShieldAlert size={20} />} title="Brak dostępu">
+        <p>Twoje konto nie ma dostępu do tego panelu.</p>
+        <Link to={home} className="btn btn-primary">Przejdź do strony głównej</Link>
+      </FullPageMessage>
+    );
+  }
+  if (!roles && currentUser.data.role !== role) {
     return <Navigate to={home} replace />;
   }
   return (

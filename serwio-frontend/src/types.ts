@@ -225,6 +225,22 @@ export interface QrCodeStatusResponse {
   confirmedByName: string | null;
 }
 
+export interface DevicePanelOrder {
+  id: string;
+  orderType: string;
+  currentStatus: string;
+  createdAt: string;
+  closedAt: string | null;
+}
+
+export interface DevicePanelResponse extends Pick<ServiceObjectResponse, 'id' | 'name' | 'type' | 'manufacturer' | 'model' | 'serialNumber'> {
+  location: Omit<LocationResponse, 'assetOwnerId'>;
+  currentOrder: DevicePanelOrder | null;
+  qrCode: QrCodeStatusResponse;
+  orderHistory: DevicePanelOrder[];
+  finalReports: ServiceReportResponse[];
+}
+
 export interface OrderQrLabelResponse {
   path: string;
   serviceObjectName: string;

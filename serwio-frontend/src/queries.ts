@@ -32,6 +32,7 @@ export const queryKeys = {
   serviceObjects: ['service-objects'] as const,
   serviceObjectList: (locationId?: string) => ['service-objects', 'list', locationId ?? 'all'] as const,
   serviceObject: (id: string) => ['service-objects', 'detail', id] as const,
+  devicePanel: (id: string, userId: string) => ['service-objects', 'panel', id, userId] as const,
   qrHistory: (id: string) => ['service-objects', 'qr-history', id] as const,
   serviceOrders: ['service-orders'] as const,
   serviceOrderList: (statuses: string[]) => ['service-orders', 'list', statuses.join(',')] as const,
@@ -136,6 +137,14 @@ export function useServiceObject(id: string | undefined) {
     queryKey: queryKeys.serviceObject(id ?? ''),
     queryFn: () => api.getServiceObject(id!),
     enabled: Boolean(id),
+  });
+}
+
+export function useDevicePanel(id: string, userId: string) {
+  return useQuery({
+    queryKey: queryKeys.devicePanel(id, userId),
+    queryFn: () => api.getDevicePanel(id),
+    gcTime: 0,
   });
 }
 

@@ -13,6 +13,7 @@ import type {
   AssetOwnerResponse,
   OwnerRegistrationRequest,
   CompanySummaryResponse,
+  DevicePanelResponse,
   LocationListItemResponse,
   LocationRequest,
   LocationResponse,
@@ -239,6 +240,7 @@ export const api = {
   listServiceObjects: (page: number, locationId?: string) =>
     get<ServiceObjectListItemResponse[]>(`/api/service-objects?${pageQuery(page, PAGE_SIZE, { locationId })}`),
   getServiceObject: (id: string) => get<ServiceObjectResponse>(`/api/service-objects/${encodeURIComponent(id)}`),
+  getDevicePanel: (id: string) => get<DevicePanelResponse>(`/api/service-objects/${encodeURIComponent(id)}/panel`),
   createServiceObject: (data: ServiceObjectRequest) => mutate<ServiceObjectResponse>('POST', '/api/service-objects', data),
   updateServiceObject: (id: string, data: ServiceObjectRequest) =>
     mutate<ServiceObjectResponse>('PUT', `/api/service-objects/${encodeURIComponent(id)}`, data),

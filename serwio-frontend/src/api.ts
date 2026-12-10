@@ -3,6 +3,7 @@ import type {
   ServiceReportResponse,
   ServiceVisitResponse,
   ServiceVisitsResponse,
+  QrReplacementResponse,
   VisitStaffingRequest,
   VisitTimeRange,
   VisitTechnicianResponse,
@@ -186,6 +187,8 @@ export const api = {
   currentCompany: () => get<ServiceCompanyResponse>('/api/companies/me'),
   currentTechnician: () => get<TechnicianProfileResponse>('/api/technicians/me'),
   changeOwnPassword: (data: PasswordChangeRequest) => mutate<void>('PUT', '/api/users/me/password', data),
+  replaceQrCode: (publicId: string) =>
+    mutate<QrReplacementResponse>('POST', `/api/qr-codes/${encodeURIComponent(publicId)}/replace`),
 
   async login(username: string, password: string): Promise<void> {
     for (let attempt = 0; attempt < 2; attempt++) {

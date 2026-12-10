@@ -5,10 +5,12 @@ import { ApiError, errorMessage } from '../api';
 import { EmptyState, ErrorState } from '../components/DataState';
 import { OrderAssignmentCard } from '../components/OrderAssignment';
 import { OrderOutcomeCard } from '../components/OrderOutcome';
+import { OrderQrCard } from '../components/OrderQrCode';
 import { OrderVisitsCard } from '../components/OrderVisits';
 import { serviceOrderDescriptionLabel, serviceOrderTypeLabel } from '../components/ServiceOrderForm';
 import { ServiceWorkReport } from '../components/ServiceWorkReport';
 import { ServiceOrderStatusBadge } from '../components/StatusBadge';
+import { TechnicianOrderQrCard } from '../components/TechnicianOrderQrCard';
 import { VisitScheduling } from '../components/VisitScheduling';
 import { useServiceOrder } from '../queries';
 import type { ServiceOrderResponse, TechnicianServiceOrderResponse, UserAccountResponse } from '../types';
@@ -72,6 +74,10 @@ export function ServiceOrderDetailsPage() {
       </header>
 
       {data ? <OrderDetails order={data} role={user.role} /> : <OrderDetailsSkeleton />}
+      {data && technician && 'canReplaceQr' in data && (
+        <TechnicianOrderQrCard key={data.id} order={data} userId={user.id} />
+      )}
+      {data && user.role === 'SERVICE_COMPANY' && <OrderQrCard order={data} role={user.role} />}
       {data && technician && (
         <Fragment key={data.id}>
           <VisitScheduling orderId={data.id} userId={user.id}

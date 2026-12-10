@@ -444,6 +444,8 @@ tr:hover .row-actions, .row-actions:focus-within { opacity: 1; }
 }
 .fullpage-card h1 { font-size: 18px; font-weight: 600; }
 .fullpage-card .btn { margin-top: 8px; }
+.qr-confirm-question { overflow-wrap: anywhere; }
+.qr-confirm-button { min-height: 44px; }
 
 .badge-success { background: var(--success-soft); color: var(--success); }
 .badge-warning { background: var(--warning-soft); color: var(--warning); }

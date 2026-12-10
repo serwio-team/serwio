@@ -17,6 +17,8 @@ import type {
   LocationRequest,
   LocationResponse,
   PasswordChangeRequest,
+  QrCodeResolutionResponse,
+  QrCodeStatusResponse,
   ReportDraftRequest,
   ServiceBranchRequest,
   ServiceBranchResponse,
@@ -165,6 +167,10 @@ function reportPath(orderId: string) {
   return `/api/service-orders/${encodeURIComponent(orderId)}/report`;
 }
 
+function qrCodePath(publicId: string) {
+  return `/api/qr-codes/${encodeURIComponent(publicId)}`;
+}
+
 async function listServiceOrders(statuses: string[], page: number): Promise<ServiceOrderPage> {
   const status = statuses.length === 1 && SERVER_ORDER_STATUS_FILTERS.includes(statuses[0]) ? statuses[0] : undefined;
   const items: ServiceOrderListItemResponse[] = [];
@@ -186,6 +192,8 @@ export const api = {
   currentCompany: () => get<ServiceCompanyResponse>('/api/companies/me'),
   currentTechnician: () => get<TechnicianProfileResponse>('/api/technicians/me'),
   changeOwnPassword: (data: PasswordChangeRequest) => mutate<void>('PUT', '/api/users/me/password', data),
+  resolveQrCode: (publicId: string) => get<QrCodeResolutionResponse>(qrCodePath(publicId)),
+  confirmQrApplication: (publicId: string) => mutate<QrCodeStatusResponse>('POST', `${qrCodePath(publicId)}/confirm`),
 
   async login(username: string, password: string): Promise<void> {
     for (let attempt = 0; attempt < 2; attempt++) {

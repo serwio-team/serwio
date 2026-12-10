@@ -17,6 +17,7 @@ import type {
   LocationRequest,
   LocationResponse,
   PasswordChangeRequest,
+  QrHistoryResponse,
   ReportDraftRequest,
   ServiceBranchRequest,
   ServiceBranchResponse,
@@ -274,6 +275,8 @@ export const api = {
     ),
   endServiceOrder: (id: string, action: 'cancel' | 'close') =>
     mutate<ServiceOrderResponse>('POST', `/api/service-orders/${encodeURIComponent(id)}/${action}`),
+  getQrHistory: (serviceObjectId: string) =>
+    get<QrHistoryResponse>(`/api/service-objects/${encodeURIComponent(serviceObjectId)}/qr-history`),
   listTechnicianServiceOrders: (page: number) =>
     get<ServiceOrderListItemResponse[]>(`/api/service-orders?${pageQuery(page, PAGE_SIZE)}`, fetch),
   getTechnicianServiceOrder: (id: string) =>

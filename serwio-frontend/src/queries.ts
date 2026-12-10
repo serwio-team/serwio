@@ -32,6 +32,7 @@ export const queryKeys = {
   serviceObjects: ['service-objects'] as const,
   serviceObjectList: (locationId?: string) => ['service-objects', 'list', locationId ?? 'all'] as const,
   serviceObject: (id: string) => ['service-objects', 'detail', id] as const,
+  qrHistory: (id: string) => ['service-objects', 'qr-history', id] as const,
   serviceOrders: ['service-orders'] as const,
   serviceOrderList: (statuses: string[]) => ['service-orders', 'list', statuses.join(',')] as const,
   companyOrderList: (status?: string) => ['service-orders', 'company', status ?? 'all'] as const,
@@ -275,6 +276,10 @@ export function useRespondToProposal(orderId: string) {
 
 export function useServiceReport(id: string, enabled: boolean) {
   return useQuery({ queryKey: queryKeys.serviceReport(id), queryFn: () => api.getServiceReport(id), enabled });
+}
+
+export function useQrHistory(serviceObjectId: string, enabled: boolean) {
+  return useQuery({ queryKey: queryKeys.qrHistory(serviceObjectId), queryFn: () => api.getQrHistory(serviceObjectId), enabled });
 }
 
 export function useEndServiceOrder(orderId: string) {

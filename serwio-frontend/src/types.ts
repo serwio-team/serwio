@@ -104,6 +104,31 @@ export interface ServiceObjectResponse {
   createdAt: string;
 }
 
+export type QrCodeResolutionResponse =
+  | {
+      status: 'ACTIVE';
+      target: 'OWNER_DEVICE' | 'DEVICE_PANEL';
+      serviceObjectId: string;
+      serviceObjectName: string;
+      canConfirmApplication: boolean;
+    }
+  | {
+      status: 'REVOKED';
+      target: null;
+      serviceObjectId: null;
+      serviceObjectName: null;
+      canConfirmApplication: false;
+    };
+
+export interface QrCodeStatusResponse {
+  generated: boolean;
+  generatedAt: string | null;
+  confirmed: boolean;
+  confirmedAt: string | null;
+  confirmedByUserId: string | null;
+  confirmedByName: string | null;
+}
+
 export interface ServiceCompanyResponse {
   id: string;
   userId: string;

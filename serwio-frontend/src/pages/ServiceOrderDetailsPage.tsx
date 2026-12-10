@@ -5,12 +5,14 @@ import { ApiError, errorMessage } from '../api';
 import { EmptyState, ErrorState } from '../components/DataState';
 import { OrderAssignmentCard } from '../components/OrderAssignment';
 import { OrderOutcomeCard } from '../components/OrderOutcome';
+import { OrderQrCard } from '../components/OrderQrCode';
 import { OrderVisitsCard } from '../components/OrderVisits';
 import { serviceOrderDescriptionLabel, serviceOrderTypeLabel } from '../components/ServiceOrderForm';
 import { ServiceWorkReport } from '../components/ServiceWorkReport';
 import { ServiceOrderStatusBadge } from '../components/StatusBadge';
 import { VisitScheduling } from '../components/VisitScheduling';
 import { useServiceOrder } from '../queries';
+import { devicePanelPath } from '../routes';
 import type { ServiceOrderResponse, TechnicianServiceOrderResponse, UserAccountResponse } from '../types';
 
 const BACK_LINKS: Record<string, { to: string; label: string }> = {
@@ -72,6 +74,11 @@ export function ServiceOrderDetailsPage() {
       </header>
 
       {data ? <OrderDetails order={data} role={user.role} /> : <OrderDetailsSkeleton />}
+      {data && user.role !== 'ASSET_OWNER' && (
+        <OrderQrCard order={data} role={user.role} actions={
+          <Link to={devicePanelPath(data.serviceObjectId)} className="btn btn-secondary btn-sm">Panel urządzenia</Link>
+        } />
+      )}
       {data && technician && (
         <Fragment key={data.id}>
           <VisitScheduling orderId={data.id} userId={user.id}

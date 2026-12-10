@@ -13,10 +13,14 @@ import type {
   AssetOwnerResponse,
   OwnerRegistrationRequest,
   CompanySummaryResponse,
+  DevicePanelResponse,
   LocationListItemResponse,
   LocationRequest,
   LocationResponse,
   PasswordChangeRequest,
+  QrCodeResolutionResponse,
+  QrCodeStatusResponse,
+  QrHistoryResponse,
   ReportDraftRequest,
   ServiceBranchRequest,
   ServiceBranchResponse,
@@ -165,6 +169,10 @@ function reportPath(orderId: string) {
   return `/api/service-orders/${encodeURIComponent(orderId)}/report`;
 }
 
+function qrCodePath(publicId: string) {
+  return `/api/qr-codes/${encodeURIComponent(publicId)}`;
+}
+
 async function listServiceOrders(statuses: string[], page: number): Promise<ServiceOrderPage> {
   const status = statuses.length === 1 && SERVER_ORDER_STATUS_FILTERS.includes(statuses[0]) ? statuses[0] : undefined;
   const items: ServiceOrderListItemResponse[] = [];
@@ -186,6 +194,8 @@ export const api = {
   currentCompany: () => get<ServiceCompanyResponse>('/api/companies/me'),
   currentTechnician: () => get<TechnicianProfileResponse>('/api/technicians/me'),
   changeOwnPassword: (data: PasswordChangeRequest) => mutate<void>('PUT', '/api/users/me/password', data),
+  resolveQrCode: (publicId: string) => get<QrCodeResolutionResponse>(qrCodePath(publicId)),
+  confirmQrApplication: (publicId: string) => mutate<QrCodeStatusResponse>('POST', `${qrCodePath(publicId)}/confirm`),
 
   async login(username: string, password: string): Promise<void> {
     for (let attempt = 0; attempt < 2; attempt++) {
@@ -230,6 +240,7 @@ export const api = {
   listServiceObjects: (page: number, locationId?: string) =>
     get<ServiceObjectListItemResponse[]>(`/api/service-objects?${pageQuery(page, PAGE_SIZE, { locationId })}`),
   getServiceObject: (id: string) => get<ServiceObjectResponse>(`/api/service-objects/${encodeURIComponent(id)}`),
+  getDevicePanel: (id: string) => get<DevicePanelResponse>(`/api/service-objects/${encodeURIComponent(id)}/panel`),
   createServiceObject: (data: ServiceObjectRequest) => mutate<ServiceObjectResponse>('POST', '/api/service-objects', data),
   updateServiceObject: (id: string, data: ServiceObjectRequest) =>
     mutate<ServiceObjectResponse>('PUT', `/api/service-objects/${encodeURIComponent(id)}`, data),
@@ -274,6 +285,8 @@ export const api = {
     ),
   endServiceOrder: (id: string, action: 'cancel' | 'close') =>
     mutate<ServiceOrderResponse>('POST', `/api/service-orders/${encodeURIComponent(id)}/${action}`),
+  getQrHistory: (serviceObjectId: string) =>
+    get<QrHistoryResponse>(`/api/service-objects/${encodeURIComponent(serviceObjectId)}/qr-history`),
   listTechnicianServiceOrders: (page: number) =>
     get<ServiceOrderListItemResponse[]>(`/api/service-orders?${pageQuery(page, PAGE_SIZE)}`, fetch),
   getTechnicianServiceOrder: (id: string) =>

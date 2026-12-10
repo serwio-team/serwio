@@ -104,6 +104,22 @@ export interface ServiceObjectResponse {
   createdAt: string;
 }
 
+export type QrCodeResolutionResponse =
+  | {
+      status: 'ACTIVE';
+      target: 'OWNER_DEVICE' | 'DEVICE_PANEL';
+      serviceObjectId: string;
+      serviceObjectName: string;
+      canConfirmApplication: boolean;
+    }
+  | {
+      status: 'REVOKED';
+      target: null;
+      serviceObjectId: null;
+      serviceObjectName: null;
+      canConfirmApplication: false;
+    };
+
 export interface ServiceCompanyResponse {
   id: string;
   userId: string;
@@ -200,6 +216,75 @@ export interface ServiceOrderRequest {
   description: string;
 }
 
+export interface QrCodeStatusResponse {
+  generated: boolean;
+  generatedAt: string | null;
+  confirmed: boolean;
+  confirmedAt: string | null;
+  confirmedByUserId: string | null;
+  confirmedByName: string | null;
+}
+
+export interface DevicePanelOrder {
+  id: string;
+  orderType: string;
+  currentStatus: string;
+  createdAt: string;
+  closedAt: string | null;
+}
+
+export interface DevicePanelResponse extends Pick<ServiceObjectResponse, 'id' | 'name' | 'type' | 'manufacturer' | 'model' | 'serialNumber'> {
+  location: Omit<LocationResponse, 'assetOwnerId'>;
+  currentOrder: DevicePanelOrder | null;
+  qrCode: QrCodeStatusResponse;
+  orderHistory: DevicePanelOrder[];
+  finalReports: ServiceReportResponse[];
+}
+
+export interface OrderQrLabelResponse {
+  path: string;
+  serviceObjectName: string;
+  locationName: string;
+  addressLine: string;
+  city: string;
+}
+
+export interface QrReplacementRequestResponse {
+  id: string;
+  serviceObjectId: string;
+  requestedByUserId: string;
+  description: string | null;
+  requestedAt: string;
+  closedAt: string | null;
+  replacementPublicId: string | null;
+}
+
+export interface QrHistoryCode {
+  publicId: string;
+  status: 'ACTIVE' | 'REVOKED';
+  previousPublicId: string | null;
+  generatedAt: string | null;
+  generatedByUserId: string | null;
+  confirmedAt: string | null;
+  confirmedByUserId: string | null;
+  revokedAt: string | null;
+  revokedByUserId: string | null;
+}
+
+export interface QrHistoryResponse {
+  codes: QrHistoryCode[];
+  requests: QrReplacementRequestResponse[];
+}
+
+export interface OrderQrState {
+  firstOrder: boolean;
+  qrCode: QrCodeStatusResponse | null;
+  qrLabel: OrderQrLabelResponse | null;
+  qrReplacementRequested: boolean;
+  replacementQrUnconfirmed: boolean;
+  qrReplacementRequest: QrReplacementRequestResponse | null;
+}
+
 export interface ServiceOrderListItemResponse {
   id: string;
   serviceObjectId: string;
@@ -209,9 +294,12 @@ export interface ServiceOrderListItemResponse {
   orderType: string;
   currentStatus: string;
   createdAt: string;
+  qrUnconfirmed?: boolean;
+  qrReplacementRequested: boolean;
+  replacementQrUnconfirmed: boolean;
 }
 
-export interface ServiceOrderResponse {
+export interface ServiceOrderResponse extends OrderQrState {
   id: string;
   serviceObjectId: string;
   serviceObjectName: string;
@@ -232,12 +320,13 @@ export interface ServiceOrderResponse {
   reportFinalized: boolean;
 }
 
-export interface TechnicianServiceOrderResponse extends ServiceOrderListItemResponse {
+export interface TechnicianServiceOrderResponse extends ServiceOrderListItemResponse, OrderQrState {
   addressLine: string;
   city: string;
   timezone: string;
   description: string;
   coordinator: { id: string; displayName: string } | null;
+  canReplaceQr: boolean;
 }
 
 export interface OrderAssignmentRequest {

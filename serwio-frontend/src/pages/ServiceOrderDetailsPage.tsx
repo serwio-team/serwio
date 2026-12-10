@@ -5,6 +5,7 @@ import { ApiError, errorMessage } from '../api';
 import { EmptyState, ErrorState } from '../components/DataState';
 import { OrderAssignmentCard } from '../components/OrderAssignment';
 import { OrderOutcomeCard } from '../components/OrderOutcome';
+import { OrderQrCard } from '../components/OrderQrCode';
 import { OrderVisitsCard } from '../components/OrderVisits';
 import { serviceOrderDescriptionLabel, serviceOrderTypeLabel } from '../components/ServiceOrderForm';
 import { ServiceWorkReport } from '../components/ServiceWorkReport';
@@ -72,6 +73,7 @@ export function ServiceOrderDetailsPage() {
       </header>
 
       {data ? <OrderDetails order={data} role={user.role} /> : <OrderDetailsSkeleton />}
+      {data && user.role !== 'ASSET_OWNER' && <OrderQrCard order={data} role={user.role} />}
       {data && technician && (
         <Fragment key={data.id}>
           <VisitScheduling orderId={data.id} userId={user.id}

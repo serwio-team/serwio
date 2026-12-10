@@ -634,3 +634,4 @@ tr:hover .row-actions, .row-actions:focus-within { opacity: 1; }
   body.qr-printing .qr-label { border-color: #000; }
   @page { margin: 10mm; }
 }
+.qr-request-intro { margin: 0 0 14px; font-size: 13px; }

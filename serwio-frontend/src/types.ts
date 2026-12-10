@@ -76,6 +76,11 @@ export interface ServiceObjectListItemResponse {
   locationName: string;
 }
 
+export interface QrReplacementResponse {
+  publicId: string;
+  qrCode: QrCodeStatusResponse;
+}
+
 export interface ServiceObjectRequest {
   locationId: string;
   name: string;

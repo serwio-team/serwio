@@ -309,6 +309,37 @@ export function useServiceVisits(userId: string, orderId: string) {
   });
 }
 
+export function useReplaceOrderQr(userId: string, orderId: string) {
+  const queryClient = useQueryClient();
+  const orderKey = queryKeys.technicianOrder(userId, orderId);
+  const refreshOrder = () => queryClient.invalidateQueries({ queryKey: orderKey });
+
+  return useMutation({
+    mutationFn: api.replaceQrCode,
+    onSuccess: async (result, previousPublicId) => {
+      await queryClient.cancelQueries({ queryKey: orderKey });
+      queryClient.setQueryData<TechnicianServiceOrderResponse>(orderKey, (order) => {
+        if (order?.qrLabel?.path !== `/o/${previousPublicId}`) return order;
+        return {
+          ...order,
+          qrCode: result.qrCode,
+          qrLabel: { ...order.qrLabel, path: `/o/${result.publicId}` },
+          qrReplacementRequest: null,
+          qrReplacementRequested: false,
+          replacementQrUnconfirmed: !result.qrCode.confirmed,
+        };
+      });
+      await Promise.all([
+        refreshOrder(),
+        queryClient.invalidateQueries({ queryKey: queryKeys.technicianOrderList(userId) }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.serviceOrders }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.serviceObjects }),
+      ]);
+    },
+    onError: refreshOrder,
+  });
+}
+
 export function useUpdateServiceVisit(userId: string, orderId: string) {
   const queryClient = useQueryClient();
   const refresh = () => Promise.all([

@@ -64,7 +64,7 @@ export function OrderQrCard({ order, role, actions }: OrderQrCardProps) {
         </details>
       )}
 
-      {printing && label && <QrPrintDialog label={label} onClose={() => setPrinting(false)} />}
+      {printing && label && <QrPrintDialog key={label.path} label={label} onClose={() => setPrinting(false)} />}
     </section>
   );
 }

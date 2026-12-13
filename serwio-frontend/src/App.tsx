@@ -1,15 +1,18 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { Loader2, SearchX, ServerCrash, ShieldAlert } from 'lucide-react';
-import { useEffect, useRef, type ReactNode } from 'react';
+import { useEffect, useRef } from 'react';
 import { Link, Navigate, Outlet, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { ApiError, UNAUTHORIZED_EVENT, api, errorMessage } from './api';
 import { AppLayout } from './components/AppLayout';
+import { FullPageMessage } from './components/FullPageMessage';
 import { BranchDetailsPage } from './pages/BranchDetailsPage';
 import { BranchesPage } from './pages/BranchesPage';
 import { CompanyDashboardPage } from './pages/CompanyDashboardPage';
 import { CompanyOrdersPage } from './pages/CompanyOrdersPage';
+import { DevicePanelPage } from './pages/DevicePanelPage';
 import { LocationsPage } from './pages/LocationsPage';
 import { OrdersPage } from './pages/OrdersPage';
+import { QrScanPage } from './pages/QrScanPage';
 import { ServiceObjectDetailsPage } from './pages/ServiceObjectDetailsPage';
 import { ServiceObjectsPage } from './pages/ServiceObjectsPage';
 import { ServiceOrderDetailsPage } from './pages/ServiceOrderDetailsPage';
@@ -34,6 +37,12 @@ export function App() {
         <Route path="/sign-in" element={<SignInPage />} />
         <Route path="/sign-up" element={<SignUpPage />} />
         <Route index element={<RequireRole />} />
+        <Route element={<RequireRole standalone />}>
+          <Route path="/o/:publicId" element={<QrScanPage />} />
+        </Route>
+        <Route element={<RequireRole roles={['SERVICE_COMPANY', 'TECHNICIAN']} />}>
+          <Route path="/service-objects/:id/panel" element={<DevicePanelPage />} />
+        </Route>
         <Route element={<RequireRole role="ASSET_OWNER" />}>
           <Route path="/locations" element={<LocationsPage />} />
           <Route path="/service-objects" element={<ServiceObjectsPage />} />
@@ -60,7 +69,7 @@ export function App() {
   );
 }
 
-function RequireRole({ role }: { role?: string }) {
+function RequireRole({ role, roles, standalone = false }: { role?: string; roles?: string[]; standalone?: boolean }) {
   const currentUser = useCurrentUser();
   const location = useLocation();
 
@@ -73,7 +82,7 @@ function RequireRole({ role }: { role?: string }) {
   }
   if (currentUser.isError) {
     if (currentUser.error instanceof ApiError && currentUser.error.status === 401) {
-      return <Navigate to="/sign-in" replace state={{ from: location.pathname + location.search }} />;
+      return <Navigate to="/sign-in" replace state={{ from: location.pathname + location.search + location.hash }} />;
     }
     return (
       <FullPageMessage icon={<ServerCrash size={20} />} title="Brak połączenia z serwerem">
@@ -94,7 +103,16 @@ function RequireRole({ role }: { role?: string }) {
       </FullPageMessage>
     );
   }
-  if (currentUser.data.role !== role) {
+  if (standalone) return <Outlet />;
+  if (roles && !roles.includes(currentUser.data.role)) {
+    return (
+      <FullPageMessage icon={<ShieldAlert size={20} />} title="Brak dostępu">
+        <p>Twoje konto nie ma dostępu do tego panelu.</p>
+        <Link to={home} className="btn btn-primary">Przejdź do strony głównej</Link>
+      </FullPageMessage>
+    );
+  }
+  if (!roles && currentUser.data.role !== role) {
     return <Navigate to={home} replace />;
   }
   return (
@@ -123,9 +141,9 @@ function SessionWatcher() {
   useEffect(() => {
     const onUnauthorized = () => {
       if (!queryClient.getQueryData(queryKeys.currentUser)) return;
-      const { pathname, search } = current.current;
+      const { pathname, search, hash } = current.current;
       queryClient.clear();
-      navigate('/sign-in', { replace: true, state: { reason: 'expired', from: pathname + search } });
+      navigate('/sign-in', { replace: true, state: { reason: 'expired', from: pathname + search + hash } });
     };
     window.addEventListener(UNAUTHORIZED_EVENT, onUnauthorized);
     return () => window.removeEventListener(UNAUTHORIZED_EVENT, onUnauthorized);
@@ -149,17 +167,5 @@ function LogoutButton() {
     >
       Wyloguj się
     </button>
-  );
-}
-
-function FullPageMessage({ icon, title, children }: { icon: ReactNode; title: string; children: ReactNode }) {
-  return (
-    <div className="fullpage">
-      <div className="fullpage-card">
-        <span className="empty-icon" aria-hidden>{icon}</span>
-        <h1>{title}</h1>
-        {children}
-      </div>
-    </div>
   );
 }

@@ -109,6 +109,22 @@ export interface ServiceObjectResponse {
   qrReplacementRequest: QrReplacementRequestResponse | null;
 }
 
+export type QrCodeResolutionResponse =
+  | {
+      status: 'ACTIVE';
+      target: 'OWNER_DEVICE' | 'DEVICE_PANEL';
+      serviceObjectId: string;
+      serviceObjectName: string;
+      canConfirmApplication: boolean;
+    }
+  | {
+      status: 'REVOKED';
+      target: null;
+      serviceObjectId: null;
+      serviceObjectName: null;
+      canConfirmApplication: false;
+    };
+
 export interface ServiceCompanyResponse {
   id: string;
   userId: string;
@@ -212,6 +228,22 @@ export interface QrCodeStatusResponse {
   confirmedAt: string | null;
   confirmedByUserId: string | null;
   confirmedByName: string | null;
+}
+
+export interface DevicePanelOrder {
+  id: string;
+  orderType: string;
+  currentStatus: string;
+  createdAt: string;
+  closedAt: string | null;
+}
+
+export interface DevicePanelResponse extends Pick<ServiceObjectResponse, 'id' | 'name' | 'type' | 'manufacturer' | 'model' | 'serialNumber'> {
+  location: Omit<LocationResponse, 'assetOwnerId'>;
+  currentOrder: DevicePanelOrder | null;
+  qrCode: QrCodeStatusResponse;
+  orderHistory: DevicePanelOrder[];
+  finalReports: ServiceReportResponse[];
 }
 
 export interface OrderQrLabelResponse {

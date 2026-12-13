@@ -148,6 +148,14 @@ export function useDevicePanel(id: string, userId: string) {
   });
 }
 
+export function useRequestQrReplacement(serviceObjectId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (description: string | null) => api.requestQrReplacement(serviceObjectId, description),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: queryKeys.serviceObject(serviceObjectId) }),
+  });
+}
+
 export function useSaveLocation() {
   const queryClient = useQueryClient();
   return useMutation({

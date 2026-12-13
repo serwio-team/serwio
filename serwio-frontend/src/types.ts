@@ -102,6 +102,11 @@ export interface ServiceObjectResponse {
   qrGeneratedAt: string | null;
   active: boolean;
   createdAt: string;
+  qrWillBeGenerated: boolean;
+  qrCode: QrCodeStatusResponse | null;
+  qrReplacementRequested: boolean;
+  replacementQrUnconfirmed: boolean;
+  qrReplacementRequest: QrReplacementRequestResponse | null;
 }
 
 export interface ServiceCompanyResponse {

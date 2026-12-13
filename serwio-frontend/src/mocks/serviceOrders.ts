@@ -127,6 +127,19 @@ async function create(body: Record<string, unknown>): Promise<Response> {
     createdAt: new Date().toISOString(),
     closedAt: null,
     reportFinalized: false,
+    firstOrder: !allOrders().some((o) => o.serviceObjectId === object.data!.id),
+    qrCode: {
+      generated: true,
+      generatedAt: new Date().toISOString(),
+      confirmed: false,
+      confirmedAt: null,
+      confirmedByUserId: null,
+      confirmedByName: null,
+    },
+    qrLabel: null,
+    qrReplacementRequested: false,
+    replacementQrUnconfirmed: false,
+    qrReplacementRequest: null,
   };
   save(order);
   return json(201, order);
@@ -142,7 +155,15 @@ function allOrders(): ServiceOrderResponse[] {
 
 function find(id: string): Response {
   const order = allOrders().find((o) => o.id === id);
-  return order ? json(200, order) : problem(serviceOrderProblemFixtures.orderNotFound);
+  if (!order) return problem(serviceOrderProblemFixtures.orderNotFound);
+  const qrLabel = order.qrCode?.generated ? {
+    path: `/o/${order.serviceObjectId}`,
+    serviceObjectName: order.serviceObjectName,
+    locationName: order.locationName,
+    addressLine: order.addressLine,
+    city: order.city,
+  } : null;
+  return json(200, { ...order, qrLabel });
 }
 
 function list(params: URLSearchParams): Response {
@@ -166,6 +187,9 @@ function list(params: URLSearchParams): Response {
       orderType: o.orderType,
       currentStatus: o.currentStatus,
       createdAt: o.createdAt,
+      qrUnconfirmed: Boolean(o.qrCode?.generated && !o.qrCode.confirmed),
+      qrReplacementRequested: o.qrReplacementRequested,
+      replacementQrUnconfirmed: o.replacementQrUnconfirmed,
     }));
   return json(200, items);
 }

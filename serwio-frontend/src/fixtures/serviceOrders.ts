@@ -1,6 +1,41 @@
-import type { AvailabilityDay, ServiceOrderResponse, ServiceReportResponse, ServiceVisitResponse } from '../types';
+import type {
+  AvailabilityDay,
+  OrderQrState,
+  QrCodeStatusResponse,
+  ServiceOrderResponse,
+  ServiceReportResponse,
+  ServiceVisitResponse,
+} from '../types';
+
+const unconfirmedQr: QrCodeStatusResponse = {
+  generated: true,
+  generatedAt: '2026-11-02T08:15:00Z',
+  confirmed: false,
+  confirmedAt: null,
+  confirmedByUserId: null,
+  confirmedByName: null,
+};
+
+const confirmedQr: QrCodeStatusResponse = {
+  ...unconfirmedQr,
+  generatedAt: '2026-10-20T09:00:00Z',
+  confirmed: true,
+  confirmedAt: '2026-11-30T10:00:00Z',
+  confirmedByUserId: '00000000-0000-0000-0000-000000000951',
+  confirmedByName: 'Jan Kowalski',
+};
+
+const qrState: OrderQrState = {
+  firstOrder: false,
+  qrCode: confirmedQr,
+  qrLabel: null,
+  qrReplacementRequested: false,
+  replacementQrUnconfirmed: false,
+  qrReplacementRequest: null,
+};
 
 const base = {
+  ...qrState,
   serviceObjectId: '00000000-0000-0000-0000-000000000101',
   serviceObjectName: 'Klimatyzator — recepcja',
   locationId: '00000000-0000-0000-0000-000000000201',
@@ -24,6 +59,8 @@ export const serviceOrderFixtures = {
     orderType: 'REPAIR',
     description: 'Urządzenie nie chłodzi, z jednostki wewnętrznej kapie woda.',
     createdAt: '2026-11-02T08:15:00Z',
+    firstOrder: true,
+    qrCode: unconfirmedQr,
   },
   inspection: {
     ...base,
@@ -39,6 +76,16 @@ export const serviceOrderFixtures = {
     description: 'Wentylator jednostki zewnętrznej hałasuje przy starcie.',
     currentStatus: 'AWAITING_SCHEDULING',
     createdAt: '2026-11-04T07:45:00Z',
+    qrReplacementRequested: true,
+    qrReplacementRequest: {
+      id: '00000000-0000-0000-0000-000000000981',
+      serviceObjectId: base.serviceObjectId,
+      requestedByUserId: '00000000-0000-0000-0000-000000000501',
+      description: 'Naklejka odkleiła się po myciu obudowy.',
+      requestedAt: '2026-12-01T12:00:00Z',
+      closedAt: null,
+      replacementPublicId: null,
+    },
   },
   completed: {
     ...base,
@@ -48,6 +95,8 @@ export const serviceOrderFixtures = {
     currentStatus: 'COMPLETED',
     createdAt: '2026-11-05T08:00:00Z',
     reportFinalized: true,
+    replacementQrUnconfirmed: true,
+    qrCode: { ...unconfirmedQr, generatedAt: '2026-12-02T09:00:00Z' },
   },
 } satisfies Record<string, ServiceOrderResponse>;
 

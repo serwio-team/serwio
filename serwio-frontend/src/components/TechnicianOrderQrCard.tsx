@@ -1,5 +1,5 @@
 import { AlertTriangle, RefreshCw } from 'lucide-react';
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { ApiError } from '../api';
 import { useReplaceOrderQr } from '../queries';
 import type { TechnicianServiceOrderResponse } from '../types';
@@ -8,7 +8,11 @@ import { ConfirmDialog } from './Modal';
 import { OrderQrCard } from './OrderQrCode';
 import { useToast } from './Toast';
 
-export function TechnicianOrderQrCard({ order, userId }: { order: TechnicianServiceOrderResponse; userId: string }) {
+export function TechnicianOrderQrCard({ order, userId, actions }: {
+  order: TechnicianServiceOrderResponse;
+  userId: string;
+  actions: ReactNode;
+}) {
   const [confirmingId, setConfirmingId] = useState<string>();
   const replacement = useReplaceOrderQr(userId, order.id);
   const toast = useToast();
@@ -47,11 +51,16 @@ export function TechnicianOrderQrCard({ order, userId }: { order: TechnicianServ
       <OrderQrCard
         order={{ ...order, qrReplacementRequest: null, qrReplacementRequested: false }}
         role="TECHNICIAN"
-        actions={order.canReplaceQr && publicId && (
-          <button type="button" className="btn btn-secondary btn-sm" onClick={() => setConfirmingId(publicId)}>
-            <RefreshCw size={14} aria-hidden /> Wygeneruj nowy kod
-          </button>
-        )}
+        actions={
+          <>
+            {actions}
+            {order.canReplaceQr && publicId && (
+              <button type="button" className="btn btn-secondary btn-sm" onClick={() => setConfirmingId(publicId)}>
+                <RefreshCw size={14} aria-hidden /> Wygeneruj nowy kod
+              </button>
+            )}
+          </>
+        }
       />
       {confirmingId && (
         <ConfirmDialog

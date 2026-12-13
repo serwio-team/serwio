@@ -13,6 +13,7 @@ import { ServiceOrderStatusBadge } from '../components/StatusBadge';
 import { TechnicianOrderQrCard } from '../components/TechnicianOrderQrCard';
 import { VisitScheduling } from '../components/VisitScheduling';
 import { useServiceOrder } from '../queries';
+import { devicePanelPath } from '../routes';
 import type { ServiceOrderResponse, TechnicianServiceOrderResponse, UserAccountResponse } from '../types';
 
 const BACK_LINKS: Record<string, { to: string; label: string }> = {
@@ -30,6 +31,9 @@ export function ServiceOrderDetailsPage() {
   const technician = user.role === 'TECHNICIAN';
   const order = useServiceOrder(id, technician ? user.id : undefined);
   const data = order.data;
+  const devicePanelLink = data && (
+    <Link to={devicePanelPath(data.serviceObjectId)} className="btn btn-secondary btn-sm">Panel urządzenia</Link>
+  );
 
   const back = BACK_LINKS[user.role] ?? BACK_LINKS.ASSET_OWNER;
   const backLink = (
@@ -74,10 +78,11 @@ export function ServiceOrderDetailsPage() {
       </header>
 
       {data ? <OrderDetails order={data} role={user.role} /> : <OrderDetailsSkeleton />}
-      {data && technician && 'canReplaceQr' in data && (
-        <TechnicianOrderQrCard key={data.id} order={data} userId={user.id} />
+      {data && user.role !== 'ASSET_OWNER' && (
+        technician && 'canReplaceQr' in data
+          ? <TechnicianOrderQrCard key={data.id} order={data} userId={user.id} actions={devicePanelLink} />
+          : <OrderQrCard order={data} role={user.role} actions={devicePanelLink} />
       )}
-      {data && user.role === 'SERVICE_COMPANY' && <OrderQrCard order={data} role={user.role} />}
       {data && technician && (
         <Fragment key={data.id}>
           <VisitScheduling orderId={data.id} userId={user.id}

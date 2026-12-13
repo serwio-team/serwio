@@ -1,5 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { Box, Loader2, MapPin } from 'lucide-react';
+import { Box, Loader2, MapPin, QrCode } from 'lucide-react';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ApiError, errorMessage } from '../api';
@@ -216,6 +216,12 @@ function ServiceOrderForm({ object, draft, onDraftChange, onEditAvailability, on
           </div>
         )}
         <ObjectPreview object={object} />
+        {object.qrWillBeGenerated && (
+          <div className="inline-alert inline-alert-info">
+            <QrCode size={14} aria-hidden />
+            <span>Przy tym zleceniu wygenerujemy kod QR urządzenia. Serwisant naklei go podczas pierwszej wizyty.</span>
+          </div>
+        )}
         {checkingAvailability ? (
           <p className="muted" role="status">Sprawdzanie godzin dostępności lokalizacji…</p>
         ) : availability.isError ? (

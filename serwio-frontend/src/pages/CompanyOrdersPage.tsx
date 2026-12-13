@@ -1,4 +1,4 @@
-import { ClipboardList, ListFilter } from 'lucide-react';
+import { AlertTriangle, ClipboardList, ListFilter } from 'lucide-react';
 import { useEffect } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { errorMessage } from '../api';
@@ -11,10 +11,31 @@ import {
   serviceOrderStatusLabel,
 } from '../components/StatusBadge';
 import { useCompanyServiceOrderList } from '../queries';
+import type { ServiceOrderListItemResponse } from '../types';
 
 const STATUSES = [...ACTIVE_ORDER_STATUSES, ...FINISHED_ORDER_STATUSES];
 
 const formatDate = (value: string) => new Date(value).toLocaleDateString('pl-PL', { dateStyle: 'medium' });
+
+function qrWarnings(order: ServiceOrderListItemResponse): string[] {
+  const warnings: string[] = [];
+  if (order.replacementQrUnconfirmed) warnings.push('Nowy kod nie potwierdzony');
+  else if (order.qrUnconfirmed) warnings.push('Kod nie potwierdzony');
+  if (order.qrReplacementRequested) warnings.push('Prośba o wymianę kodu');
+  return warnings;
+}
+
+function QrWarnings({ order }: { order: ServiceOrderListItemResponse }) {
+  const warnings = qrWarnings(order);
+  if (warnings.length === 0) return null;
+  return (
+    <span className="order-warnings">
+      {warnings.map((w) => (
+        <span key={w} className="badge badge-warning order-warning"><AlertTriangle size={12} aria-hidden /> {w}</span>
+      ))}
+    </span>
+  );
+}
 
 export function CompanyOrdersPage() {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -89,6 +110,7 @@ export function CompanyOrdersPage() {
                               {serviceOrderTypeLabel(o.orderType)} · {o.locationName} · {formatDate(o.createdAt)}
                             </span>
                             <span className="cell-sub cell-badge"><ServiceOrderStatusBadge status={o.currentStatus} /></span>
+                            <QrWarnings order={o} />
                           </span>
                         </Link>
                       </td>

@@ -137,6 +137,15 @@ function ReportForm({ report, orderType, canFinalize, update }: {
 }
 
 function FinalReport({ report, orderType }: { report: ServiceReportResponse; orderType: string }) {
+  return (
+    <>
+      <p className="work-report-hint"><span className="badge badge-success">Raport sfinalizowany</span></p>
+      <FinalReportDetails report={report} orderType={orderType} />
+    </>
+  );
+}
+
+export function FinalReportDetails({ report, orderType }: { report: ServiceReportResponse; orderType: string }) {
   const fields: [keyof ReportDraftRequest, string][] = [
     ...reportFields(orderType),
     ['usedMaterials', 'Użyte materiały'],
@@ -144,16 +153,13 @@ function FinalReport({ report, orderType }: { report: ServiceReportResponse; ord
   ];
 
   return (
-    <>
-      <p className="work-report-hint"><span className="badge badge-success">Raport sfinalizowany</span></p>
-      <dl className="details-list">
-        {fields.map(([key, label]) => report[key] && (
-          <div key={key}>
-            <dt>{label}</dt>
-            <dd className="details-text">{report[key]}</dd>
-          </div>
-        ))}
-      </dl>
-    </>
+    <dl className="details-list">
+      {fields.map(([key, label]) => report[key] && (
+        <div key={key}>
+          <dt>{label}</dt>
+          <dd className="details-text">{report[key]}</dd>
+        </div>
+      ))}
+    </dl>
   );
 }

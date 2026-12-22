@@ -127,7 +127,7 @@ class ServiceOrderFlowTest extends HttpFlowFixture {
                     "branchIds", List.of(branchId),
                     "technicianIds", List.of(technicianId),
                     "coordinatorTechnicianId", technicianId));
-            var visitId = company.post(orderPath + "/visits", 201, Map.of(
+            var visitId = technician.post(orderPath + "/visits", 201, Map.of(
                     "technicianIds", List.of(technicianId),
                     "coordinatorTechnicianId", technicianId)).path("id").asText();
             var visitPath = orderPath + "/visits/" + visitId;
@@ -245,8 +245,8 @@ class ServiceOrderFlowTest extends HttpFlowFixture {
             assertThat(reader.get(reportPath).path("diagnosis").asText()).isEqualTo("Zatkany filtr");
         }
         var staffing = Map.of("technicianIds", List.of(technicianId), "coordinatorTechnicianId", technicianId);
-        assertThat(company.post(orderPath + "/visits", 409, staffing).path("code").asText())
-                .isEqualTo("INVALID_VISIT_STATE");
+        company.post(orderPath + "/visits", 403, staffing);
+        technician.post(orderPath + "/visits", 404, staffing);
         company.put(completedVisitPath + "/staffing", 409, staffing);
         company.post(completedVisitPath + "/cancel", 409, null);
         technician.post(completedVisitPath + "/start", 404, null);
@@ -263,7 +263,7 @@ class ServiceOrderFlowTest extends HttpFlowFixture {
 
     private String runVisit(Api owner, Api company, Api technician, String orderPath, String technicianId,
                             OffsetDateTime start, String outcome) throws Exception {
-        var visit = company.post(orderPath + "/visits", 201, Map.of("technicianIds", List.of(technicianId),
+        var visit = technician.post(orderPath + "/visits", 201, Map.of("technicianIds", List.of(technicianId),
                 "coordinatorTechnicianId", technicianId));
         var visitPath = orderPath + "/visits/" + visit.path("id").asText();
         assertThat(visit.path("status").asText()).isEqualTo("DRAFT");

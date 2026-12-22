@@ -234,7 +234,7 @@ class QrLifecycleFlowTest extends HttpFlowFixture {
 
     private static String scheduleVisit(Users users, String orderPath, OffsetDateTime start) throws Exception {
         var staffing = List.of(users.technicianId());
-        var visit = users.company().post(orderPath + "/visits", 201,
+        var visit = users.technician().post(orderPath + "/visits", 201,
                 Map.of("technicianIds", staffing, "coordinatorTechnicianId", users.technicianId()));
         var path = orderPath + "/visits/" + visit.path("id").asText();
         var proposal = users.technician().post(path + "/proposals", 200,

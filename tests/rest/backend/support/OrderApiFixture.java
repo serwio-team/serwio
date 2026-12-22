@@ -123,14 +123,14 @@ public abstract class OrderApiFixture {
                 .content(mapper.writeValueAsString(body)));
     }
 
-    protected UUID createDraft(UUID id, MockHttpSession session, List<UUID> staff, UUID coordinator) throws Exception {
-        put(session, body(0, List.of(), staff, coordinator), id).andExpect(status().isOk());
-        return postDraft(id, session, staff, coordinator);
+    protected UUID createDraft(UUID id, MockHttpSession company, List<UUID> staff, Technician coordinator) throws Exception {
+        put(company, body(0, List.of(), staff, coordinator.getId()), id).andExpect(status().isOk());
+        return postDraft(id, staff, coordinator);
     }
 
-    protected UUID postDraft(UUID id, MockHttpSession session, List<UUID> staff, UUID coordinator) throws Exception {
-        var result = visitWrite(post(orderPath(id) + "/visits"), session,
-                Map.of("technicianIds", staff, "coordinatorTechnicianId", coordinator))
+    protected UUID postDraft(UUID id, List<UUID> staff, Technician coordinator) throws Exception {
+        var result = visitWrite(post(orderPath(id) + "/visits"), login(coordinator.getUser()),
+                Map.of("technicianIds", staff, "coordinatorTechnicianId", coordinator.getId()))
                 .andExpect(status().isCreated()).andReturn();
         return UUID.fromString(mapper.readTree(result.getResponse().getContentAsString()).get("id").asText());
     }
@@ -165,7 +165,7 @@ public abstract class OrderApiFixture {
     protected UUID confirmVisit(MockHttpSession company, List<UUID> staff, Technician coordinator,
                               OffsetDateTime planned) throws Exception {
         put(company, body(0, List.of(a2.getId()), List.of(t1.getId()), t1.getId())).andExpect(status().isOk());
-        var visitId = postDraft(orderId, company, staff, coordinator.getId());
+        var visitId = postDraft(orderId, staff, coordinator);
         confirmDraft(visitId, coordinator, planned);
         return visitId;
     }

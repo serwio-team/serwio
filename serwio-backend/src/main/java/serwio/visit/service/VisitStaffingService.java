@@ -21,6 +21,7 @@ import serwio.order.repository.OrderStatusHistoryRepository;
 import serwio.order.repository.ServiceOrderRepository;
 import serwio.security.CurrentUser;
 import serwio.technician.model.Technician;
+import serwio.technician.repository.TechnicianRepository;
 import serwio.visit.dto.ServiceVisitResponse;
 import serwio.visit.dto.VisitStaffingRequest;
 import serwio.visit.model.ServiceVisit;
@@ -39,6 +40,7 @@ public class VisitStaffingService {
     private final ServiceOrderRepository orders;
     private final ServiceVisitRepository visits;
     private final VisitTechnicianRepository technicians;
+    private final TechnicianRepository technicianProfiles;
     private final VisitProposalRepository proposals;
     private final OrderStatusHistoryRepository history;
     private final CurrentUser currentUser;
@@ -48,7 +50,15 @@ public class VisitStaffingService {
 
     @Transactional
     public ServiceVisitResponse create(UUID orderId, VisitStaffingRequest request) {
-        var order = lockCompanyOrder(orderId);
+        var userId = currentUser.id();
+        var order = orders.findForUpdateByIdForTechnician(orderId, userId)
+                .orElseThrow(() -> orderNotFound(orderId));
+        // Blokada profilu zabezpiecza przed równoczesną zmianą oddziału lub aktywności serwisanta.
+        var actor = technicianProfiles.findForUpdateByUserId(userId)
+                .orElseThrow(() -> orderNotFound(orderId));
+        if (!orders.hasCurrentTechnicianAccess(orderId, userId)) {
+            throw orderNotFound(orderId);
+        }
         var status = order.getCurrentStatus();
         if (order.getClosedAt() != null
                 || (!OrderStatus.ASSIGNED.name().equals(status) && !OrderStatus.REVISIT_REQUIRED.name().equals(status))
@@ -57,17 +67,22 @@ public class VisitStaffingService {
             throw new VisitConflictException("INVALID_VISIT_STATE", "Nie można utworzyć wizyty dla tego zlecenia.");
         }
         var staff = validateStaff(orderId, request);
+        var coordinator = coordinator(staff, request.coordinatorTechnicianId());
+        if (!userId.equals(coordinator.getUser().getId())) {
+            throw new FieldValidationException(Map.of("coordinatorTechnicianId",
+                    List.of("Serwisant tworzący wizytę musi być jej koordynatorem.")));
+        }
         var now = OffsetDateTime.now(clock);
         var visit = new ServiceVisit();
         visit.setServiceOrder(order);
-        visit.setCoordinatorTechnician(coordinator(staff, request.coordinatorTechnicianId()));
+        visit.setCoordinatorTechnician(coordinator);
         visit.setStatus(VisitStatus.DRAFT.name());
         visit.setCreatedAt(now);
         visits.save(visit);
         technicians.saveAll(staff.stream().map(technician -> membership(visit, technician)).toList());
 
         order.setCurrentStatus(OrderStatus.AWAITING_SCHEDULING.name());
-        history.save(OrderStatusHistory.forChange(order, order.getServiceCompany().getUser(), now));
+        history.save(OrderStatusHistory.forChange(order, actor.getUser(), now));
         return readService.response(visit, ZoneId.of(order.getServiceObject().getLocation().getTimezone()));
     }
 
@@ -147,7 +162,11 @@ public class VisitStaffingService {
 
     private ServiceOrder lockCompanyOrder(UUID orderId) {
         return orders.findForUpdateByIdAndServiceCompanyUserId(orderId, currentUser.id())
-                .orElseThrow(() -> new ResourceNotFoundException("Nie znaleziono zlecenia: " + orderId));
+                .orElseThrow(() -> orderNotFound(orderId));
+    }
+
+    private static ResourceNotFoundException orderNotFound(UUID orderId) {
+        return new ResourceNotFoundException("Nie znaleziono zlecenia: " + orderId);
     }
 
     private List<Technician> validateStaff(UUID orderId, VisitStaffingRequest request) {

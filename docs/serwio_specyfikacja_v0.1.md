@@ -60,7 +60,7 @@ Panel operacyjny umożliwia zarządzanie właścicielami, obsługiwanymi obiekta
 
 Firma tworzy oddziały przed dodaniem serwisantów i przypisuje każdego do jednego oddziału. Panel pozwala przeglądać i edytować oddziały, wyświetlać ich pracowników oraz zmieniać przynależność serwisanta. Zmiana lub usunięcie oddziału nie może pozostawić aktywnego serwisanta bez oddziału ani usuwać historii zleceń.
 
-W MVP właściciel i firma mają po jednym koncie zarządzającym, a każdy serwisant własne konto. Firma wybiera koordynatora zlecenia, wykonawców i koordynatora wizyty oraz odpowiada za przydziały, anulowanie i zamknięcie. Nieaktywne konto lub serwisant nie uzyskuje dostępu.
+W MVP właściciel i firma mają po jednym koncie zarządzającym, a każdy serwisant własne konto. Firma wybiera koordynatora i odbiorców przydziału zlecenia, monitoruje wizyty oraz odpowiada za przydziały, korektę obsady szkicu, anulowanie i zamknięcie. Przydzielony serwisant tworzy wizytę i zostaje jej koordynatorem. Nieaktywne konto lub serwisant nie uzyskuje dostępu.
 
 Zlecenie właściciela pojawia się w panelu firmy, która przydziela je zgodnie z zasadami w rozdziale 4.
 
@@ -72,7 +72,7 @@ Dla zlecenia serwisant widzi m.in. właściciela, lokalizację, dane obiektu, op
 
 ### 3.4. Uzgodnienie terminu
 
-Serwisant wizyty proponuje datę, godzinę rozpoczęcia i zakończenia. Właściciel może zaakceptować, odrzucić lub złożyć kontrpropozycję. Propozycja oznacza zgodę autora; akceptuje ją wyłącznie druga strona. System zachowuje historię propozycji i odpowiedzi.
+Przydzielony serwisant tworzy wizytę i proponuje datę, godzinę rozpoczęcia i zakończenia. Właściciel może zaakceptować, odrzucić lub złożyć kontrpropozycję. Propozycja oznacza zgodę autora; akceptuje ją wyłącznie druga strona. System zachowuje historię propozycji i odpowiedzi. Firma serwisowa ma podgląd planu i statusu wizyty.
 
 Każda wizyta ma jeden wspólny termin dla wszystkich wykonawców. Cały przedział musi mieścić się w godzinach lokalizacji i nie kolidować z potwierdzoną lub trwającą wizytą żadnego wykonawcy. Backend ponownie sprawdza warunki podczas akceptacji i chroni przed jednoczesną rezerwacją tego samego czasu.
 
@@ -107,7 +107,7 @@ Przykładowe poprawne wybory:
 
 Nowe zlecenie może czekać na przydział. Status „przypisane” wymaga co najmniej jednego całego oddziału lub serwisanta. Firma może zmieniać przydział; system zachowuje historię zmian.
 
-Przydział całego oddziału nie wymaga udziału wszystkich pracowników. Firma wskazuje faktycznych wykonawców i jednego z nich jako koordynatora wizyty. Wykonawcy i koordynatorzy muszą mieć dostęp przez przydział oddziałowy lub indywidualny. Obciążenie czasowe wynika z wizyt wykonawców, a liczba zleceń z przydziałów.
+Przydział całego oddziału nie wymaga udziału wszystkich pracowników. Serwisant tworzący wizytę wskazuje siebie jako koordynatora i może wybrać dodatkowych wykonawców spośród przydzielonych serwisantów. Firma może korygować obsadę i koordynatora szkicu podczas uzgadniania terminu. Wykonawcy i koordynatorzy muszą mieć dostęp przez przydział oddziałowy lub indywidualny. Obciążenie czasowe wynika z wizyt wykonawców, a liczba zleceń z przydziałów.
 
 System zachowuje historię przynależności do oddziałów. Przeniesienie w ramach firmy zmienia dostęp przez oddział; dla kontynuującego pracę wykonawcy lub koordynatora firma zapewnia przydział indywidualny. Przy zamknięciu lub anulowaniu kończy się przydziały, a dostęp do zakończonego zlecenia wynika z przydziałów i członkostwa bezpośrednio przed jego zamknięciem. Późniejsze przeniesienie nie odbiera tego dostępu ani nie nadaje nowemu pracownikowi cudzej historii. Przenoszenie między firmami jest poza MVP.
 

@@ -1,14 +1,25 @@
 package serwio.rest.visit;
 
+import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.mock.web.MockHttpSession;
+import org.springframework.transaction.support.TransactionTemplate;
+import serwio.order.model.OrderStatus;
+import serwio.order.model.OrderStatusHistory;
+import serwio.order.repository.OrderStatusHistoryRepository;
+import serwio.restsupport.OrderApiFixture;
 import serwio.visit.model.ServiceVisit;
 import serwio.visit.model.VisitProposal;
-import serwio.restsupport.OrderApiFixture;
+import serwio.visit.model.VisitProposalStatus;
+import serwio.visit.model.VisitStatus;
+import serwio.visit.model.VisitTechnician;
+import serwio.visit.model.VisitTechnicianId;
+import serwio.visit.repository.VisitTechnicianRepository;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.contains;
@@ -20,6 +31,9 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 class VisitSchedulingTest extends OrderApiFixture {
+    @Autowired private VisitTechnicianRepository visitStaff;
+    @Autowired private OrderStatusHistoryRepository orderHistory;
+
     @Test
     void replacesVisitCoordinatorAndKeepsOnlySelectedStaffBeforeConfirmation() throws Exception {
         var company = login(companyA);
@@ -494,6 +508,159 @@ class VisitSchedulingTest extends OrderApiFixture {
         assertThat(concurrently(() -> respond(acceptC, ownerA), () -> respond(acceptC, ownerB)))
                 .containsExactlyInAnyOrder(200, 409);
         assertThat(proposals.findById(proposalC).orElseThrow().getStatus()).isEqualTo("ACCEPTED");
+    }
+
+    @Test
+    void legacyCompanyDraftKeepsItsCoordinatorAndCanBeConfirmed() throws Exception {
+        var company = login(companyA);
+        var ownerSession = login(owner);
+        var coordinator = login(technicianLogin);
+        var visitId = legacyDraft(company);
+        var path = orderPath(orderId) + "/visits";
+        var start = nextTuesday(9);
+        for (var reader : List.of(company, ownerSession, coordinator)) {
+            mvc.perform(get(path).session(reader)).andExpect(status().isOk())
+                    .andExpect(jsonPath("$.visits[0].id").value(visitId.toString()))
+                    .andExpect(jsonPath("$.visits[0].status").value("DRAFT"))
+                    .andExpect(jsonPath("$.visits[0].coordinatorTechnicianId").value(t1.getId().toString()));
+        }
+        setTuesdayHours(ownerSession, serviceObject.getLocation().getId(), "08:00", "16:00");
+        var proposalPath = path + "/" + visitId + "/proposals";
+        var proposalId = propose(proposalPath, coordinator, start);
+        mvc.perform(post(proposalPath + "/" + proposalId + "/accept").session(ownerSession).with(csrf()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.id").value(visitId.toString()))
+                .andExpect(jsonPath("$.status").value("CONFIRMED"));
+
+        assertThat(visits.findById(visitId).orElseThrow().getStartsAt().toInstant()).isEqualTo(start.toInstant());
+        assertThat(visitStaff.findTechnicianIds(visitId)).containsExactlyInAnyOrder(t1.getId(), t2.getId());
+        assertThat(statusHistory()).containsExactly("ASSIGNED", "AWAITING_SCHEDULING", "VISIT_CONFIRMED");
+        assertThat(legacyCreationActor()).isEqualTo(companyA.getId());
+    }
+
+    @Test
+    void legacyConfirmedVisitKeepsItsReservationAndCanBeCompleted() throws Exception {
+        var company = login(companyA);
+        var start = nextTuesday(9);
+        var ownerSession = login(owner);
+        setTuesdayHours(ownerSession, serviceObject.getLocation().getId(), "08:00", "16:00");
+        var visitId = legacyConfirmedVisit(company, start);
+        var path = orderPath(orderId) + "/visits";
+        var technician = login(technicianLogin);
+        for (var reader : List.of(company, ownerSession, technician)) {
+            mvc.perform(get(path).session(reader)).andExpect(status().isOk())
+                    .andExpect(jsonPath("$.visits[0].id").value(visitId.toString()))
+                    .andExpect(jsonPath("$.visits[0].status").value("CONFIRMED"))
+                    .andExpect(jsonPath("$.visits[0].coordinatorTechnicianId").value(t1.getId().toString()))
+                    .andExpect(jsonPath("$.visits[0].startsAt").isString());
+        }
+        when(visitClock.instant()).thenReturn(start.toInstant());
+        mvc.perform(post(path + "/" + visitId + "/start").session(technician).with(csrf()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.id").value(visitId.toString()))
+                .andExpect(jsonPath("$.status").value("IN_PROGRESS"));
+        when(visitClock.instant()).thenReturn(start.plusMinutes(30).toInstant());
+        visitWrite(post(path + "/" + visitId + "/complete"), technician, Map.of("outcome", "COMPLETED"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.id").value(visitId.toString()))
+                .andExpect(jsonPath("$.status").value("COMPLETED"));
+
+        var stored = visits.findById(visitId).orElseThrow();
+        assertThat(stored.getStartsAt().toInstant()).isEqualTo(start.toInstant());
+        assertThat(stored.getEndsAt().toInstant()).isEqualTo(start.plusHours(1).toInstant());
+        assertThat(proposals.findById(stored.getAcceptedProposal().getId()).orElseThrow().getStatus()).isEqualTo("ACCEPTED");
+        assertThat(visitStaff.findTechnicianIds(visitId)).containsExactlyInAnyOrder(t1.getId(), t2.getId());
+        assertThat(statusHistory()).containsExactly("ASSIGNED", "AWAITING_SCHEDULING", "VISIT_CONFIRMED", "IN_PROGRESS", "COMPLETED");
+        assertThat(legacyCreationActor()).isEqualTo(companyA.getId());
+    }
+
+    @Test
+    void companyCanCorrectAndCancelAnExistingDraftAfterItsCoordinatorLosesAccess() throws Exception {
+        var company = login(companyA);
+        var ownerSession = login(owner);
+        var formerCoordinator = login(technicianLogin);
+        var newCoordinator = login(t2.getUser());
+        var visitId = legacyDraft(company);
+        var visitPath = orderPath(orderId) + "/visits/" + visitId;
+        var proposalPath = visitPath + "/proposals";
+        var start = nextTuesday(9);
+        setTuesdayHours(ownerSession, serviceObject.getLocation().getId(), "08:00", "16:00");
+        var proposalId = propose(proposalPath, formerCoordinator, start);
+
+        put(company, body(1, List.of(), List.of(t2.getId()), t2.getId())).andExpect(status().isOk());
+        visitWrite(post(proposalPath), formerCoordinator, timeRange(start, start.plusHours(1)))
+                .andExpect(status().isNotFound());
+        mvc.perform(post(proposalPath + "/" + proposalId + "/accept").session(ownerSession).with(csrf()))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("INVALID_VISIT_STATE"));
+
+        var correctedStaff = Map.of("technicianIds", List.of(t2.getId()), "coordinatorTechnicianId", t2.getId());
+        mvc.perform(putRequest(visitPath + "/staffing", correctedStaff).session(company).with(csrf()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.id").value(visitId.toString()))
+                .andExpect(jsonPath("$.coordinatorTechnicianId").value(t2.getId().toString()))
+                .andExpect(jsonPath("$.currentProposal").value(nullValue()));
+        assertThat(proposals.findById(proposalId).orElseThrow().getStatus()).isEqualTo("EXPIRED");
+        propose(proposalPath, newCoordinator, start);
+        mvc.perform(post(visitPath + "/cancel").session(company).with(csrf()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("CANCELLED"));
+        assertThat(currentStatus()).isEqualTo("ASSIGNED");
+        var next = postDraft(orderId, List.of(t2.getId()), t2);
+        assertThat(next).isNotEqualTo(visitId);
+        assertThat(legacyCreationActor()).isEqualTo(companyA.getId());
+    }
+
+    private UUID legacyDraft(MockHttpSession company) throws Exception {
+        put(company, body(0, List.of(), List.of(t1.getId(), t2.getId()), t1.getId())).andExpect(status().isOk());
+        return new TransactionTemplate(transactionManager).execute(status -> {
+            var order = orders.findById(orderId).orElseThrow();
+            var createdAt = now();
+            var visit = new ServiceVisit();
+            visit.setServiceOrder(order);
+            visit.setCoordinatorTechnician(t1);
+            visit.setStatus(VisitStatus.DRAFT.name());
+            visit.setCreatedAt(createdAt);
+            visits.save(visit);
+            for (var technician : List.of(t1, t2)) {
+                var member = new VisitTechnician();
+                member.setId(new VisitTechnicianId(visit.getId(), technician.getId()));
+                member.setVisit(visit);
+                member.setTechnician(technician);
+                visitStaff.save(member);
+            }
+            order.setCurrentStatus(OrderStatus.AWAITING_SCHEDULING.name());
+            orderHistory.save(OrderStatusHistory.forChange(order, companyA, createdAt));
+            return visit.getId();
+        });
+    }
+
+    private UUID legacyConfirmedVisit(MockHttpSession company, OffsetDateTime start) throws Exception {
+        var visitId = legacyDraft(company);
+        new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+            var visit = visits.findById(visitId).orElseThrow();
+            var createdAt = now();
+            var proposal = new VisitProposal();
+            proposal.setVisit(visit);
+            proposal.setProposedByUser(technicianLogin);
+            proposal.setProposedStartsAt(start);
+            proposal.setProposedEndsAt(start.plusHours(1));
+            proposal.setStatus(VisitProposalStatus.ACCEPTED.name());
+            proposal.setCreatedAt(createdAt);
+            proposal.setRespondedByUser(owner);
+            proposal.setRespondedAt(createdAt);
+            proposals.save(proposal);
+            visit.setAcceptedProposal(proposal);
+            visit.setStartsAt(start);
+            visit.setEndsAt(start.plusHours(1));
+            visit.setStatus(VisitStatus.CONFIRMED.name());
+            var order = visit.getServiceOrder();
+            order.setCurrentStatus(OrderStatus.VISIT_CONFIRMED.name());
+            orderHistory.save(OrderStatusHistory.forChange(order, owner, createdAt));
+        });
+        return visitId;
+    }
+
+    private UUID legacyCreationActor() {
+        return jdbc.queryForObject("""
+                select changed_by_user_id from order_status_history
+                where service_order_id = ? and status = 'AWAITING_SCHEDULING'
+                order by changed_at fetch first 1 row only
+                """, UUID.class, orderId);
     }
 
     private int respond(String path, MockHttpSession client) throws Exception {

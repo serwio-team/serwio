@@ -11,8 +11,13 @@ Scenariusze HTTP i testy zapisu danych są w `tests/integration/backend`.
 niezależnych sesji HTTP z tokenem CSRF.
 
 Oba scenariusze A–Z zaczynają się od rejestracji nowego właściciela. Obejmują
-utworzenie obiektu, przydział, potwierdzenie terminu, wykonanie wizyty, finalizację
-raportu oraz zamknięcie z odczytem historii. Przypadek przeglądu wymaga drugiej wizyty.
+utworzenie obiektu, przydział przez firmę serwisową, utworzenie wizyty i propozycję
+terminu przez serwisanta, potwierdzenie przez właściciela, odczyt planu przez firmę,
+wykonanie wizyty, finalizację raportu oraz zamknięcie z odczytem historii.
+Przypadek przeglądu wymaga drugiej wizyty. Scenariusz równoczesnej akceptacji
+sprawdza rezerwację tego samego serwisanta w dwóch różnych lokalizacjach.
+`VisitSchedulingTest` sprawdza również obsługę szkiców i potwierdzonych wizyt
+utworzonych przez firmę serwisową przed zmianą uprawnień SCRUM-67.
 
 `QrLifecycleFlowTest` sprawdza typ pierwszego i kolejnego zlecenia, równoczesne
 tworzenie pierwszego zlecenia, generowanie i ponowne użycie kodu, dostęp po

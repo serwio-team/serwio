@@ -12,7 +12,7 @@ import type { ServiceObjectResponse } from '../types';
 export function ServiceObjectDetailsPage() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
-  const object = useServiceObject(id);
+  const object = useServiceObject(id, true);
   const [editing, setEditing] = useState(false);
   const [ordering, setOrdering] = useState(false);
   const data = object.data;

@@ -8,6 +8,7 @@ import { Modal } from './Modal';
 import { useToast } from './Toast';
 
 const MAX_DESCRIPTION_LENGTH = 100000;
+const REQUEST_TIMING = 'Prośba zostanie rozpatrzona podczas najbliższej naprawy lub przeglądu technicznego urządzenia.';
 
 const formatMoment = (value: string) =>
   new Date(value).toLocaleString('pl-PL', { dateStyle: 'medium', timeStyle: 'short' });
@@ -34,6 +35,7 @@ export function ServiceObjectQrCard({ object }: { object: ServiceObjectResponse 
   const generated = Boolean(code?.generated);
   const request = object.qrReplacementRequest;
   const openRequest = Boolean(request) || object.qrReplacementRequested;
+  const latest = object.latestQrReplacementRequest;
   const confirmedBy = [code?.confirmedAt && formatDay(code.confirmedAt), code?.confirmedByName?.trim()].filter(Boolean).join(', ');
 
   return (
@@ -78,11 +80,22 @@ export function ServiceObjectQrCard({ object }: { object: ServiceObjectResponse 
 
       {openRequest && (
         <div className="proposal-box qr-request" role="status">
-          <strong>
-            Prośba o wymianę kodu wysłana{request ? ` ${formatMoment(request.requestedAt)}` : ''}.
-          </strong>
-          <span className="muted">Serwisant wymieni kod podczas najbliższej wizyty.</span>
+          <strong>Prośba o wymianę kodu QR <span className="badge badge-warning">Otwarta</span></strong>
+          {request && <span className="details-sub">Zgłoszono {formatMoment(request.requestedAt)}</span>}
+          <span className="muted">{REQUEST_TIMING}</span>
           {request?.description && <p className="qr-request-text">{request.description}</p>}
+        </div>
+      )}
+
+      {!openRequest && latest?.closedAt && (
+        <div className="proposal-box qr-request" role="status">
+          <strong>Ostatnia prośba o wymianę kodu QR <span className="badge badge-success">Zrealizowana</span></strong>
+          <span className="details-sub">
+            Zgłoszono {formatMoment(latest.requestedAt)} · Zrealizowano {formatMoment(latest.closedAt)}
+          </span>
+          {latest.replacementPublicId === object.publicId && object.publicId && (
+            <span>Wygenerowano nowy kod QR. Poprzednia etykieta jest już nieważna.</span>
+          )}
         </div>
       )}
 
@@ -113,7 +126,7 @@ function QrReplacementModal({ object, onClose }: { object: ServiceObjectResponse
     const text = description.trim();
     request.mutate(text === '' ? null : text, {
       onSuccess: () => {
-        toast.success('Wysłano prośbę o wymianę kodu QR.');
+        toast.success(`Wysłano prośbę o wymianę kodu QR. ${REQUEST_TIMING}`);
         onClose();
       },
       onError: (e) => {
@@ -133,8 +146,9 @@ function QrReplacementModal({ object, onClose }: { object: ServiceObjectResponse
         <div className="modal-body">
           {formError && <div className="inline-alert inline-alert-error" role="alert">{formError}</div>}
           <p className="muted qr-request-intro">
-            Użyj, gdy naklejka jest uszkodzona, nieczytelna albo zginęła. Serwisant wymieni kod podczas najbliższej wizyty.
+            Użyj tej opcji, jeśli etykieta jest uszkodzona, nieczytelna lub zaginęła.
           </p>
+          <p className="qr-request-intro">{REQUEST_TIMING} Wysłanie prośby nie tworzy osobnego zlecenia serwisowego.</p>
           <TextareaField
             label="Opis"
             name="description"

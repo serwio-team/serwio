@@ -112,6 +112,7 @@ export interface ServiceObjectResponse {
   qrReplacementRequested: boolean;
   replacementQrUnconfirmed: boolean;
   qrReplacementRequest: QrReplacementRequestResponse | null;
+  latestQrReplacementRequest: QrReplacementRequestResponse | null;
 }
 
 export type QrCodeResolutionResponse =

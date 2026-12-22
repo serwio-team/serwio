@@ -132,11 +132,13 @@ export function useServiceObjectList(locationId: string | undefined) {
   });
 }
 
-export function useServiceObject(id: string | undefined) {
+export function useServiceObject(id: string | undefined, watchQr = false) {
   return useQuery({
     queryKey: queryKeys.serviceObject(id ?? ''),
     queryFn: () => api.getServiceObject(id!),
     enabled: Boolean(id),
+    refetchInterval: ({ state }) => watchQr && (state.data?.qrReplacementRequested || state.data?.replacementQrUnconfirmed)
+      ? 15_000 : false,
   });
 }
 

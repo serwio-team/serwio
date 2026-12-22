@@ -37,6 +37,8 @@ export function VisitCreation({ orderId, profile, pending, error, onSubmit, onCl
         <div className="modal-body">
           {candidates.isPending ? (
             <p role="status">Sprawdzanie przydziału i dostępnych wykonawców…</p>
+          ) : candidates.error instanceof ApiError && [403, 404].includes(candidates.error.status) ? (
+            <p role="alert" className="inline-alert inline-alert-warning">Nie masz dostępu do obsady tego zlecenia. Sprawdź swój przydział.</p>
           ) : candidates.isError ? (
             <ErrorState message={errorMessage(candidates.error)} onRetry={() => void candidates.refetch()} />
           ) : !eligible ? (

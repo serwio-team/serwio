@@ -98,6 +98,8 @@ W odpowiedzi `GET /api/service-orders` dla firmy serwisowej `qrUnconfirmed` ma w
 
 `200` zwraca nowy `publicId` i `qrCode`. Backend w jednej transakcji zapisuje nowy kod, unieważnia stary i zamyka otwartą prośbę. W zamkniętej prośbie `replacementPublicId` wskazuje nowy kod. Nowy kod wymaga odrębnego potwierdzenia naklejenia przez `POST /api/qr-codes/{publicId}/confirm`. Powtórne żądanie z identyfikatorem wymienionego kodu zwraca `404`.
 
+Pole `closedRequest` w odpowiedzi na wymianę zawiera prośbę zamkniętą w tej transakcji albo `null`, jeśli wymiana odbyła się bez prośby. Klient może od razu pokazać wynik, nawet gdy ponowny odczyt zlecenia się nie powiedzie.
+
 ## Historia i stan wymiany
 
 W szczegółach urządzenia właściciela i otwartego zlecenia serwisanta pole `latestQrReplacementRequest` zawiera otwartą prośbę lub, gdy takiej nie ma, ostatnią zamkniętą prośbę. Bez próśb oraz dla zamkniętego zlecenia serwisanta pole ma wartość `null`. Pole `qrReplacementRequest` nadal zawiera wyłącznie otwartą prośbę.

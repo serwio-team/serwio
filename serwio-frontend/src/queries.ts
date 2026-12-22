@@ -336,18 +336,36 @@ export function useServiceOrder(id: string | undefined, technicianUserId?: strin
   });
 }
 
+function useVisitRead(userId: string, orderId: string) {
+  const queryClient = useQueryClient();
+  return async <T>(read: () => Promise<T>) => {
+    try {
+      return await read();
+    } catch (error) {
+      if (error instanceof ApiError && (error.status === 403 || error.status === 404)) {
+        // Przydział mógł się zmienić od otwarcia szczegółów zlecenia.
+        void queryClient.invalidateQueries({ queryKey: queryKeys.technicianOrder(userId, orderId) });
+        void queryClient.invalidateQueries({ queryKey: queryKeys.technicianOrderList(userId) });
+      }
+      throw error;
+    }
+  };
+}
+
 export function useTechnicianVisitCandidates(userId: string, orderId: string) {
+  const read = useVisitRead(userId, orderId);
   return useQuery({
     queryKey: queryKeys.technicianVisitCandidates(userId, orderId),
-    queryFn: () => api.getVisitCandidates(orderId, fetch),
+    queryFn: () => read(() => api.getVisitCandidates(orderId, fetch)),
     gcTime: 0,
   });
 }
 
 export function useServiceVisits(userId: string, orderId: string) {
+  const read = useVisitRead(userId, orderId);
   return useQuery({
     queryKey: queryKeys.serviceVisits(userId, orderId),
-    queryFn: () => api.getTechnicianServiceVisits(orderId),
+    queryFn: () => read(() => api.getTechnicianServiceVisits(orderId)),
     gcTime: 0,
     refetchInterval: ({ state }) => state.data?.visits.some((visit) => visit.status === 'DRAFT')
       && (!state.error || isTemporaryReadError(state.error)) ? SCHEDULING_REFRESH_MS : false,

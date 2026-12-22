@@ -98,7 +98,13 @@ W odpowiedzi `GET /api/service-orders` dla firmy serwisowej `qrUnconfirmed` ma w
 
 `200` zwraca nowy `publicId` i `qrCode`. Backend w jednej transakcji zapisuje nowy kod, unieważnia stary i zamyka otwartą prośbę. W zamkniętej prośbie `replacementPublicId` wskazuje nowy kod. Nowy kod wymaga odrębnego potwierdzenia naklejenia przez `POST /api/qr-codes/{publicId}/confirm`. Powtórne żądanie z identyfikatorem wymienionego kodu zwraca `404`.
 
+Pole `closedRequest` w odpowiedzi na wymianę zawiera prośbę zamkniętą w tej transakcji albo `null`, jeśli wymiana odbyła się bez prośby. Klient może od razu pokazać wynik, nawet gdy ponowny odczyt zlecenia się nie powiedzie.
+
 ## Historia i stan wymiany
+
+W szczegółach urządzenia właściciela i otwartego zlecenia serwisanta pole `latestQrReplacementRequest` zawiera otwartą prośbę lub, gdy takiej nie ma, ostatnią zamkniętą prośbę. Bez próśb oraz dla zamkniętego zlecenia serwisanta pole ma wartość `null`. Pole `qrReplacementRequest` nadal zawiera wyłącznie otwartą prośbę.
+
+Właściciel widzi informację o rozpatrzeniu prośby podczas najbliższej naprawy lub przeglądu technicznego. Zamknięcie prośby przy wymianie i potwierdzenie naklejenia to osobne zdarzenia. Aby powiązać realizację prośby z konkretną wymianą, porównaj `replacementPublicId` z identyfikatorem nowego kodu. Serwisant może wymienić kod również bez prośby.
 
 `GET /api/service-objects/{id}/qr-history` udostępnia tę samą historię firmie serwisowej powiązanej ze zleceniem urządzenia oraz serwisantowi, który ma aktualny lub historyczny dostęp do co najmniej jednego zlecenia urządzenia. Reguła widoczności zleceń serwisanta jest taka sama jak w odczycie skanu QR. Historia pozostaje dostępna również po dezaktywacji urządzenia dla użytkowników z odpowiednim dostępem do zlecenia. Brak uprawnień do urządzenia lub nieznane ID daje `404`, a niedozwolona rola `403`.
 

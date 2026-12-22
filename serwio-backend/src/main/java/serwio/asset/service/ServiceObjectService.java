@@ -95,7 +95,8 @@ public class ServiceObjectService {
                 object.getManufacturer(), object.getModel(), object.getSerialNumber(), object.getAttributes(),
                 object.getPublicId(), object.getQrGeneratedAt(), Boolean.TRUE.equals(object.getActive()),
                 object.getCreatedAt(), !orders.existsByServiceObjectId(object.getId()), !qrCode.generated(), qrCode,
-                replacement.requested(), replacement.replacementUnconfirmed(), replacement.openRequest());
+                replacement.requested(), replacement.replacementUnconfirmed(), replacement.openRequest(),
+                qrReplacements.latestRequest(object.getId(), replacement));
     }
 
     private ResourceNotFoundException notFound(UUID id) {

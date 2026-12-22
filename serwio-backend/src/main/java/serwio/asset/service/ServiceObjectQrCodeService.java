@@ -16,6 +16,7 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import serwio.account.model.UserAccount;
 import serwio.asset.dto.QrCodeStatusResponse;
+import serwio.asset.dto.QrReplacementRequestResponse;
 import serwio.asset.dto.QrReplacementResponse;
 import serwio.asset.model.ServiceObject;
 import serwio.asset.model.ServiceObjectQrCode;
@@ -119,9 +120,12 @@ public class ServiceObjectQrCodeService {
         replacement.setPreviousCode(previous);
         object.setPublicId(newPublicId);
         object.setQrGeneratedAt(now);
-        replacementRequests.findByServiceObjectIdAndClosedAtIsNull(object.getId())
-                .ifPresent(request -> request.close(replacement, now));
-        return new QrReplacementResponse(newPublicId, status(now, replacement));
+        var closedRequest = replacementRequests.findByServiceObjectIdAndClosedAtIsNull(object.getId())
+                .map(request -> {
+                    request.close(replacement, now);
+                    return QrReplacementRequestResponse.from(request);
+                }).orElse(null);
+        return new QrReplacementResponse(newPublicId, status(now, replacement), closedRequest);
     }
 
     private ServiceObjectQrCode activeCode(ServiceObject object) {

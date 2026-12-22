@@ -10,6 +10,7 @@ import type {
   ReportDraftRequest,
   ServiceBranchRequest,
   ServiceObjectRequest,
+  ServiceObjectResponse,
   ServiceOrderRequest,
   ServiceOrderResponse,
   TechnicianCreateRequest,
@@ -132,11 +133,19 @@ export function useServiceObjectList(locationId: string | undefined) {
   });
 }
 
-export function useServiceObject(id: string | undefined) {
+const QR_REFRESH_MS = 15_000;
+
+export function isTemporaryApiError(error: unknown) {
+  return error instanceof TypeError || (error instanceof ApiError && error.status >= 500);
+}
+
+export function useServiceObject(id: string | undefined, watchQr = false) {
   return useQuery({
     queryKey: queryKeys.serviceObject(id ?? ''),
     queryFn: () => api.getServiceObject(id!),
     enabled: Boolean(id),
+    refetchInterval: ({ state }) => watchQr && (!state.error || isTemporaryApiError(state.error))
+      && (state.data?.qrReplacementRequested || state.data?.replacementQrUnconfirmed) ? QR_REFRESH_MS : false,
   });
 }
 
@@ -150,9 +159,20 @@ export function useDevicePanel(id: string, userId: string) {
 
 export function useRequestQrReplacement(serviceObjectId: string) {
   const queryClient = useQueryClient();
+  const queryKey = queryKeys.serviceObject(serviceObjectId);
   return useMutation({
     mutationFn: (description: string | null) => api.requestQrReplacement(serviceObjectId, description),
-    onSettled: () => queryClient.invalidateQueries({ queryKey: queryKeys.serviceObject(serviceObjectId) }),
+    onSuccess: async (request) => {
+      await queryClient.cancelQueries({ queryKey });
+      queryClient.setQueryData<ServiceObjectResponse>(queryKey, (object) => object && ({
+        ...object,
+        qrReplacementRequested: true,
+        qrReplacementRequest: request,
+        latestQrReplacementRequest: request,
+      }));
+      void queryClient.invalidateQueries({ queryKey });
+    },
+    onError: () => queryClient.invalidateQueries({ queryKey }),
   });
 }
 
@@ -321,6 +341,8 @@ export function useServiceOrder(id: string | undefined, technicianUserId?: strin
     queryKey: technicianUserId ? queryKeys.technicianOrder(technicianUserId, id ?? '') : queryKeys.serviceOrder(id ?? ''),
     queryFn: () => technicianUserId ? api.getTechnicianServiceOrder(id!) : api.getServiceOrder(id!),
     enabled: Boolean(id),
+    refetchInterval: ({ state }) => technicianUserId && (!state.error || isTemporaryApiError(state.error))
+      && state.data && 'canReplaceQr' in state.data && state.data.canReplaceQr ? QR_REFRESH_MS : false,
   });
 }
 
@@ -347,11 +369,12 @@ export function useReplaceOrderQr(userId: string, orderId: string) {
           qrCode: result.qrCode,
           qrLabel: { ...order.qrLabel, path: `/o/${result.publicId}` },
           qrReplacementRequest: null,
+          latestQrReplacementRequest: result.closedRequest ?? order.latestQrReplacementRequest,
           qrReplacementRequested: false,
           replacementQrUnconfirmed: !result.qrCode.confirmed,
         };
       });
-      await Promise.all([
+      void Promise.all([
         refreshOrder(),
         queryClient.invalidateQueries({ queryKey: queryKeys.technicianOrderList(userId) }),
         queryClient.invalidateQueries({ queryKey: queryKeys.serviceOrders }),

@@ -49,6 +49,14 @@ public class QrReplacementReadService {
         return states(List.of(object)).get(object.getId());
     }
 
+    public QrReplacementRequestResponse latestRequest(UUID objectId, State state) {
+        if (state.requested()) {
+            return state.openRequest();
+        }
+        return requests.findFirstByServiceObjectIdAndClosedAtIsNotNullOrderByRequestedAtDescIdAsc(objectId)
+                .map(QrReplacementRequestResponse::from).orElse(null);
+    }
+
     public Map<UUID, State> states(Collection<ServiceObject> serviceObjects) {
         if (serviceObjects.isEmpty()) {
             return Map.of();

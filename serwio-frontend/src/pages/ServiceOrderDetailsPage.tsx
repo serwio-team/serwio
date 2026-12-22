@@ -12,7 +12,7 @@ import { ServiceWorkReport } from '../components/ServiceWorkReport';
 import { ServiceOrderStatusBadge } from '../components/StatusBadge';
 import { TechnicianOrderQrCard } from '../components/TechnicianOrderQrCard';
 import { VisitScheduling } from '../components/VisitScheduling';
-import { useServiceOrder } from '../queries';
+import { isTemporaryApiError, useServiceOrder } from '../queries';
 import { devicePanelPath } from '../routes';
 import type { ServiceOrderResponse, TechnicianServiceOrderResponse, UserAccountResponse } from '../types';
 
@@ -42,7 +42,7 @@ export function ServiceOrderDetailsPage() {
     </Link>
   );
 
-  if (order.isError) {
+  if (order.isError && (!technician || !data || !isTemporaryApiError(order.error))) {
     const status = order.error instanceof ApiError ? order.error.status : 0;
     if (technician && status === 401) return null;
     return (
@@ -64,6 +64,9 @@ export function ServiceOrderDetailsPage() {
   return (
     <>
       {backLink}
+      {order.isRefetchError && (
+        <ErrorState message="Nie udało się odświeżyć zlecenia. Wyświetlamy ostatnie dostępne dane." onRetry={() => void order.refetch()} />
+      )}
       <header className="page-header">
         <div>
           {data ? (
@@ -80,7 +83,7 @@ export function ServiceOrderDetailsPage() {
       {data ? <OrderDetails order={data} role={user.role} /> : <OrderDetailsSkeleton />}
       {data && user.role !== 'ASSET_OWNER' && (
         technician && 'canReplaceQr' in data
-          ? <TechnicianOrderQrCard key={data.id} order={data} userId={user.id} actions={devicePanelLink} />
+          ? <TechnicianOrderQrCard key={`qr-${data.id}`} order={data} userId={user.id} actions={devicePanelLink} />
           : <OrderQrCard order={data} role={user.role} actions={devicePanelLink} />
       )}
       {data && technician && (

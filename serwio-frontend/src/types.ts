@@ -79,6 +79,7 @@ export interface ServiceObjectListItemResponse {
 export interface QrReplacementResponse {
   publicId: string;
   qrCode: QrCodeStatusResponse;
+  closedRequest: QrReplacementRequestResponse | null;
 }
 
 export interface ServiceObjectRequest {
@@ -112,6 +113,7 @@ export interface ServiceObjectResponse {
   qrReplacementRequested: boolean;
   replacementQrUnconfirmed: boolean;
   qrReplacementRequest: QrReplacementRequestResponse | null;
+  latestQrReplacementRequest: QrReplacementRequestResponse | null;
 }
 
 export type QrCodeResolutionResponse =
@@ -337,6 +339,7 @@ export interface TechnicianServiceOrderResponse extends ServiceOrderListItemResp
   description: string;
   coordinator: { id: string; displayName: string } | null;
   canReplaceQr: boolean;
+  latestQrReplacementRequest: QrReplacementRequestResponse | null;
 }
 
 export interface OrderAssignmentRequest {

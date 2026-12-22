@@ -24,5 +24,6 @@ public record ServiceObjectResponse(
         QrCodeStatusResponse qrCode,
         boolean qrReplacementRequested,
         boolean replacementQrUnconfirmed,
-        QrReplacementRequestResponse qrReplacementRequest
+        QrReplacementRequestResponse qrReplacementRequest,
+        QrReplacementRequestResponse latestQrReplacementRequest
 ) {}

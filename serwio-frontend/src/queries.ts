@@ -12,6 +12,8 @@ import type {
   ServiceObjectRequest,
   ServiceOrderRequest,
   ServiceOrderResponse,
+  ServiceVisitResponse,
+  ServiceVisitsResponse,
   TechnicianCreateRequest,
   TechnicianPasswordRequest,
   TechnicianServiceOrderResponse,
@@ -45,6 +47,7 @@ export const queryKeys = {
   technicianOrderList: (userId: string) => ['technician-orders', userId, 'list'] as const,
   technicianOrder: (userId: string, id: string) => ['technician-orders', userId, 'detail', id] as const,
   serviceVisits: (userId: string, orderId: string) => ['service-visits', userId, orderId] as const,
+  technicianVisitCandidates: (userId: string, orderId: string) => ['visit-candidates', userId, orderId] as const,
   technicianServiceReport: (userId: string, orderId: string) => ['service-report', userId, orderId] as const,
   companySummary: ['companies', 'me', 'summary'] as const,
   branches: ['branches'] as const,
@@ -272,8 +275,8 @@ function useOrderMutation<T>(mutationFn: (variables: T) => Promise<unknown>) {
 }
 
 export function useSaveVisitStaffing(orderId: string) {
-  return useOrderMutation(({ visitId, data }: { visitId?: string; data: VisitStaffingRequest }) =>
-    visitId ? api.updateVisitStaffing(orderId, visitId, data) : api.createVisit(orderId, data));
+  return useOrderMutation(({ visitId, data }: { visitId: string; data: VisitStaffingRequest }) =>
+    api.updateVisitStaffing(orderId, visitId, data));
 }
 
 export function useCancelVisit(orderId: string) {
@@ -324,6 +327,14 @@ export function useServiceOrder(id: string | undefined, technicianUserId?: strin
   });
 }
 
+export function useTechnicianVisitCandidates(userId: string, orderId: string) {
+  return useQuery({
+    queryKey: queryKeys.technicianVisitCandidates(userId, orderId),
+    queryFn: () => api.getVisitCandidates(orderId, fetch),
+    gcTime: 0,
+  });
+}
+
 export function useServiceVisits(userId: string, orderId: string) {
   return useQuery({
     queryKey: queryKeys.serviceVisits(userId, orderId),
@@ -362,23 +373,44 @@ export function useReplaceOrderQr(userId: string, orderId: string) {
   });
 }
 
-export function useUpdateServiceVisit(userId: string, orderId: string) {
+function useTechnicianVisitMutation<T>(userId: string, orderId: string, mutationFn: (input: T) => Promise<ServiceVisitResponse>) {
   const queryClient = useQueryClient();
+  const queryKey = queryKeys.serviceVisits(userId, orderId);
   const refresh = () => Promise.all([
-    queryClient.invalidateQueries({ queryKey: queryKeys.serviceVisits(userId, orderId) }),
+    queryClient.invalidateQueries({ queryKey }),
     queryClient.invalidateQueries({ queryKey: queryKeys.technicianOrder(userId, orderId) }),
     queryClient.invalidateQueries({ queryKey: queryKeys.technicianOrderList(userId) }),
   ]);
 
   return useMutation({
-    mutationFn: (action: VisitAction) => api.updateServiceVisit(orderId, action),
-    onSuccess: refresh,
+    mutationFn,
+    onSuccess: async (visit) => {
+      await queryClient.cancelQueries({ queryKey });
+      queryClient.setQueryData<ServiceVisitsResponse>(queryKey, (data) => {
+        if (!data) return data;
+        const visits = data.visits.some((v) => v.id === visit.id)
+          ? data.visits.map((v) => v.id === visit.id ? visit : v)
+          : [visit, ...data.visits];
+        return { ...data, visits };
+      });
+      await refresh();
+    },
     onError: (error) => {
-      if (error instanceof ApiError && (error.status === 403 || error.status === 404 || error.status === 409)) {
-        return refresh();
+      if (error instanceof ApiError && error.status === 401) return;
+      if (error instanceof ApiError && error.status === 400) {
+        return queryClient.invalidateQueries({ queryKey: queryKeys.technicianVisitCandidates(userId, orderId) });
       }
+      return refresh();
     },
   });
+}
+
+export function useCreateServiceVisit(userId: string, orderId: string) {
+  return useTechnicianVisitMutation(userId, orderId, (data: VisitStaffingRequest) => api.createVisit(orderId, data));
+}
+
+export function useUpdateServiceVisit(userId: string, orderId: string) {
+  return useTechnicianVisitMutation(userId, orderId, (action: VisitAction) => api.updateServiceVisit(orderId, action));
 }
 
 export function useTechnicianServiceReport(userId: string, orderId: string) {

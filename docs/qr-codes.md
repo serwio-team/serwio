@@ -94,17 +94,19 @@ W odpowiedzi `GET /api/service-orders` dla firmy serwisowej `qrUnconfirmed` ma w
 
 ## Wymiana kodu przez serwisanta
 
-`POST /api/qr-codes/{publicId}/replace` przyjmuje aktualny identyfikator kodu i wymaga tokenu CSRF. Może go wywołać serwisant z aktualnym dostępem do zlecenia, który jest w obsadzie wizyty `DRAFT`, `CONFIRMED` lub `IN_PROGRESS`. Otwarta prośba właściciela jest opcjonalna.
+`POST /api/qr-codes/{publicId}/replace` przyjmuje aktualny identyfikator kodu aktywnego urządzenia i wymaga tokenu CSRF. Może go wywołać serwisant z aktualnym przydziałem osobistym lub oddziałowym do otwartego zlecenia tego urządzenia, także przed utworzeniem wizyty. Otwarta prośba właściciela jest opcjonalna. Po utracie przydziału, wykonaniu zlecenia (`COMPLETED`) lub jego zamknięciu serwisant traci uprawnienie do wymiany wynikające z tego zlecenia. Wymiana i potwierdzanie blokują zlecenia i rekord serwisanta przed ponownym sprawdzeniem uprawnień, również przy równoczesnej zmianie oddziału lub dezaktywacji serwisanta.
 
 `200` zwraca nowy `publicId` i `qrCode`. Backend w jednej transakcji zapisuje nowy kod, unieważnia stary i zamyka otwartą prośbę. W zamkniętej prośbie `replacementPublicId` wskazuje nowy kod. Nowy kod wymaga odrębnego potwierdzenia naklejenia przez `POST /api/qr-codes/{publicId}/confirm`. Powtórne żądanie z identyfikatorem wymienionego kodu zwraca `404`.
 
 ## Historia i stan wymiany
 
-`GET /api/service-objects/{id}/qr-history` udostępnia historię firmie serwisowej powiązanej ze zleceniem urządzenia. `codes` zawiera kody od najnowszego wraz z ich stanem, powiązaniem z poprzednim kodem oraz datami i identyfikatorami osób, które wygenerowały, potwierdziły i unieważniły kod. `requests` zawiera prośby od najnowszej wraz z opisem, autorem, datą zamknięcia i identyfikatorem kodu użytego przy wymianie.
+`GET /api/service-objects/{id}/qr-history` udostępnia tę samą historię firmie serwisowej powiązanej ze zleceniem urządzenia oraz serwisantowi, który ma aktualny lub historyczny dostęp do co najmniej jednego zlecenia urządzenia. Reguła widoczności zleceń serwisanta jest taka sama jak w odczycie skanu QR. Historia pozostaje dostępna również po dezaktywacji urządzenia dla użytkowników z odpowiednim dostępem do zlecenia. Brak uprawnień do urządzenia lub nieznane ID daje `404`, a niedozwolona rola `403`.
+
+`codes` zawiera kody od najnowszego wraz z ich stanem, powiązaniem z poprzednim kodem oraz datami i identyfikatorami osób, które wygenerowały, potwierdziły i unieważniły kod. Wymianę rozpoznaje się po `previousPublicId`, a potwierdzenie naklejenia po `confirmedAt`. `requests` zawiera prośby od najnowszej wraz z opisem, autorem, datą otwarcia, datą zamknięcia i identyfikatorem kodu użytego przy wymianie. Autorem zamknięcia jest osoba, która wygenerowała wskazany przez `replacementPublicId` kod. Nieznany autor ma wartość `null`. Starszy aktywny kod bez osobnego wpisu historii jest widoczny z zachowanym identyfikatorem i datą wygenerowania. Odczyt historii nie tworzy ani nie zmienia wpisów.
 
 Szczegóły urządzenia, szczegóły zlecenia oraz lista zleceń zwracają obie flagi.
 
 - `qrReplacementRequested` ma wartość `true`, gdy istnieje otwarta prośba.
 - `replacementQrUnconfirmed` ma wartość `true`, gdy aktualny kod powstał w wyniku wymiany i nadal wymaga potwierdzenia naklejenia.
 
-W szczegółach właściwość `qrReplacementRequest` zawiera bieżącą prośbę, jeśli jest otwarta. Serwisant widzi stan i opis prośby przy aktualnie dostępnym zleceniu. `canReplaceQr` w szczegółach dla serwisanta wskazuje, czy może użyć akcji wymiany z bieżącym kodem. Na liście firmy serwisowej pozostaje dostępna flaga `qrUnconfirmed` dla każdego aktywnego kodu oczekującego na naklejenie.
+W szczegółach właściwość `qrReplacementRequest` zawiera bieżącą prośbę, jeśli jest otwarta. Serwisant widzi stan i opis prośby przy aktualnie dostępnym zleceniu. `canReplaceQr` w szczegółach dla serwisanta wskazuje, czy może użyć akcji wymiany w ramach bieżącego przydziału. Flaga może mieć wartość `true` już przed utworzeniem wizyty. Potwierdzenie naklejenia nadal wymaga uprawnienia wynikającego z wizyty. Po wymianie i potwierdzeniu klient odświeża historię, stan kodu, etykietę i flagi zlecenia. Na liście firmy serwisowej pozostaje dostępna flaga `qrUnconfirmed` dla każdego aktywnego kodu oczekującego na naklejenie.

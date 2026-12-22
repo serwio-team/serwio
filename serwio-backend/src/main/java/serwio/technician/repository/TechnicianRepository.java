@@ -17,6 +17,9 @@ import java.util.Optional;
 public interface TechnicianRepository extends JpaRepository<Technician, UUID> {
     Optional<Technician> findByUserId(UUID userId);
 
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    Optional<Technician> findForUpdateByUserId(UUID userId);
+
     @EntityGraph(attributePaths = {"user", "branch"})
     Page<Technician> findAllByBranchServiceCompanyUserId(UUID userId, Pageable pageable);
 

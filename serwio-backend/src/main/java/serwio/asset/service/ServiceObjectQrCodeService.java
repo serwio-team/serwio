@@ -5,6 +5,7 @@ import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
 import java.util.Collection;
 import java.util.HashSet;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Predicate;
@@ -86,15 +87,12 @@ public class ServiceObjectQrCodeService {
         var userId = currentUser.id();
         var object = objects.findForUpdateByPublicIdAndActiveTrueAndQrGeneratedAtIsNotNull(publicId)
                 .orElseThrow(ServiceObjectQrCodeService::unavailableForConfirmation);
-        if (!lockEligibleOrder(orders.findOrdersForQrConfirmation(object.getId(), userId), userId,
-                orderId -> orders.canConfirmQrForOrder(orderId, userId))) {
-            throw unavailableForConfirmation();
-        }
+        var technician = lockEligibleTechnician(orders.findOrdersForQrConfirmation(object.getId(), userId), userId,
+                orderId -> orders.canConfirmQrForOrder(orderId, userId))
+                .orElseThrow(ServiceObjectQrCodeService::unavailableForConfirmation);
 
         var code = activeCode(object);
         if (code.getConfirmedAt() == null) {
-            var technician = technicians.findByUserId(userId)
-                    .orElseThrow(ServiceObjectQrCodeService::unavailableForConfirmation);
             code.setConfirmedByUser(technician.getUser());
             code.setConfirmedAt(OffsetDateTime.now(ZoneOffset.UTC).truncatedTo(ChronoUnit.MICROS));
         }
@@ -106,14 +104,11 @@ public class ServiceObjectQrCodeService {
         var userId = currentUser.id();
         var object = objects.findForUpdateByPublicIdAndActiveTrueAndQrGeneratedAtIsNotNull(publicId)
                 .orElseThrow(ServiceObjectQrCodeService::unavailableForReplacement);
-        if (!lockEligibleOrder(orders.findOrdersForQrReplacement(object.getId(), userId), userId,
-                orderId -> orders.canReplaceQrForOrder(orderId, userId))) {
-            throw unavailableForReplacement();
-        }
+        var actor = lockEligibleTechnician(orders.findOrdersForQrReplacement(object.getId(), userId), userId,
+                orderId -> orders.canReplaceQrForOrder(orderId, userId))
+                .orElseThrow(ServiceObjectQrCodeService::unavailableForReplacement).getUser();
 
         var previous = activeCode(object);
-        var actor = technicians.findByUserId(userId)
-                .orElseThrow(ServiceObjectQrCodeService::unavailableForReplacement).getUser();
         var now = OffsetDateTime.now(ZoneOffset.UTC).truncatedTo(ChronoUnit.MICROS);
         previous.setStatus(ServiceObjectQrCode.Status.REVOKED);
         previous.setRevokedAt(now);
@@ -139,15 +134,17 @@ public class ServiceObjectQrCodeService {
         return code;
     }
 
-    private boolean lockEligibleOrder(Collection<UUID> candidates, UUID userId, Predicate<UUID> stillEligible) {
-        for (var orderId : candidates) {
-            // Zmiany wizyty również blokują zlecenie. Po uzyskaniu blokady sprawdź stan ponownie.
-            if (orders.findForUpdateByIdForTechnician(orderId, userId).isPresent()
-                    && stillEligible.test(orderId)) {
-                return true;
-            }
+    private Optional<Technician> lockEligibleTechnician(Collection<UUID> candidates, UUID userId,
+                                                      Predicate<UUID> stillEligible) {
+        // Zachowaj kolejność blokad: zlecenia przed serwisantem, tak jak przy zmianach wizyt i raportów.
+        var lockedOrders = candidates.stream()
+                .filter(orderId -> orders.findForUpdateByIdForTechnician(orderId, userId).isPresent())
+                .toList();
+        if (lockedOrders.isEmpty()) {
+            return Optional.empty();
         }
-        return false;
+        return technicians.findForUpdateByUserId(userId)
+                .filter(technician -> lockedOrders.stream().anyMatch(stillEligible));
     }
 
     private static ResourceNotFoundException unavailableForConfirmation() {

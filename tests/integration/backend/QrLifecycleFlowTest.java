@@ -82,7 +82,9 @@ class QrLifecycleFlowTest extends HttpFlowFixture {
         assertThat(company.get(originalPath).path("target").asText()).isEqualTo("DEVICE_PANEL");
         api().request("GET", originalPath, 401, null, null);
         technician.request("GET", originalPath, 404, null, null);
+        technician.request("GET", objectPath + "/qr-history", 404, null, null);
 
+        assignOrder(users, firstPath);
         var firstVisit = scheduleVisit(users, firstPath, start);
         assertThat(technician.get(firstPath).path("orderType").asText()).isEqualTo("FIRST_SERVICE");
         for (var reader : List.of(owner, company, technician)) {
@@ -110,10 +112,14 @@ class QrLifecycleFlowTest extends HttpFlowFixture {
         assertThat(second.path("firstOrder").asBoolean()).isFalse();
         assertThat(second.path("orderType").asText()).isEqualTo("INSPECTION");
         assertThat(company.get(secondPath).path("qrLabel").path("path").asText()).isEqualTo("/o/" + originalCode);
-        scheduleVisit(users, secondPath, start.plusHours(3));
+        assignOrder(users, secondPath);
         var details = technician.get(secondPath);
         assertThat(details.path("canReplaceQr").asBoolean()).isTrue();
+        assertThat(details.path("currentStatus").asText()).isEqualTo("ASSIGNED");
         assertThat(details.path("qrReplacementRequest").path("id").asText()).isEqualTo(requestId);
+        assertThat(technician.get(secondPath + "/visits").path("visits")).isEmpty();
+        var technicianUserId = technician.get("/api/users/me").path("id").asText();
+        var ownerUserId = owner.get("/api/users/me").path("id").asText();
 
         var replacement = technician.post(originalPath + "/replace", 200, null);
         var replacementCode = replacement.path("publicId").asText();
@@ -121,20 +127,36 @@ class QrLifecycleFlowTest extends HttpFlowFixture {
         assertThat(replacementCode).isNotBlank().isNotEqualTo(originalCode);
         assertThat(technician.get(originalPath).path("status").asText()).isEqualTo("REVOKED");
         assertThat(technician.get(replacementPath).path("status").asText()).isEqualTo("ACTIVE");
-        assertThat(technician.get(replacementPath).path("canConfirmApplication").asBoolean()).isTrue();
+        assertThat(technician.get(replacementPath).path("canConfirmApplication").asBoolean()).isFalse();
+        technician.post(replacementPath + "/confirm", 404, null);
         var afterReplacement = company.get(secondPath);
         assertThat(afterReplacement.path("qrLabel").path("path").asText()).isEqualTo("/o/" + replacementCode);
         assertThat(afterReplacement.path("qrReplacementRequested").asBoolean()).isFalse();
         assertThat(afterReplacement.path("replacementQrUnconfirmed").asBoolean()).isTrue();
+        var beforeConfirmation = company.get(objectPath + "/qr-history");
+        assertThat(technician.get(objectPath + "/qr-history")).isEqualTo(beforeConfirmation);
+        assertThat(beforeConfirmation.path("codes").path(0).path("confirmedAt").isNull()).isTrue();
+        assertThat(beforeConfirmation.path("requests").path(0).path("closedAt").isString()).isTrue();
 
+        scheduleVisit(users, secondPath, start.plusHours(3));
+        assertThat(technician.get(replacementPath).path("canConfirmApplication").asBoolean()).isTrue();
         technician.post(replacementPath + "/confirm", 200, null);
         assertThat(company.get(secondPath).path("replacementQrUnconfirmed").asBoolean()).isFalse();
         var history = company.get(objectPath + "/qr-history");
+        assertThat(technician.get(objectPath + "/qr-history")).isEqualTo(history);
         assertThat(history.path("codes")).hasSize(2);
+        assertThat(history.path("codes").path(0).path("status").asText()).isEqualTo("ACTIVE");
         assertThat(history.path("codes").path(0).path("previousPublicId").asText()).isEqualTo(originalCode);
+        assertThat(history.path("codes").path(0).path("generatedAt").isString()).isTrue();
+        assertThat(history.path("codes").path(0).path("generatedByUserId").asText()).isEqualTo(technicianUserId);
         assertThat(history.path("codes").path(0).path("confirmedAt").isString()).isTrue();
+        assertThat(history.path("codes").path(0).path("confirmedByUserId").asText()).isEqualTo(technicianUserId);
         assertThat(history.path("codes").path(1).path("status").asText()).isEqualTo("REVOKED");
+        assertThat(history.path("codes").path(1).path("revokedAt").isString()).isTrue();
+        assertThat(history.path("codes").path(1).path("revokedByUserId").asText()).isEqualTo(technicianUserId);
         assertThat(history.path("requests")).hasSize(1);
+        assertThat(history.path("requests").path(0).path("requestedByUserId").asText()).isEqualTo(ownerUserId);
+        assertThat(history.path("requests").path(0).path("requestedAt").isString()).isTrue();
         assertThat(history.path("requests").path(0).path("closedAt").isString()).isTrue();
         assertThat(history.path("requests").path(0).path("replacementPublicId").asText()).isEqualTo(replacementCode);
         var panel = technician.get(panelPath);
@@ -178,10 +200,14 @@ class QrLifecycleFlowTest extends HttpFlowFixture {
         return Map.of("serviceObjectId", objectId, "orderType", type, "description", "Sprawdzenie klimatyzatora.");
     }
 
-    private static String scheduleVisit(Users users, String orderPath, OffsetDateTime start) throws Exception {
+    private static void assignOrder(Users users, String orderPath) throws Exception {
         var staffing = List.of(users.technicianId());
         users.company().put(orderPath + "/assignment", 200, Map.of("expectedVersion", 0,
                 "branchIds", List.of(), "technicianIds", staffing, "coordinatorTechnicianId", users.technicianId()));
+    }
+
+    private static String scheduleVisit(Users users, String orderPath, OffsetDateTime start) throws Exception {
+        var staffing = List.of(users.technicianId());
         var visit = users.company().post(orderPath + "/visits", 201,
                 Map.of("technicianIds", staffing, "coordinatorTechnicianId", users.technicianId()));
         var path = orderPath + "/visits/" + visit.path("id").asText();

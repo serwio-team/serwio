@@ -17,7 +17,9 @@ raportu oraz zamknięcie z odczytem historii. Przypadek przeglądu wymaga drugie
 `QrLifecycleFlowTest` sprawdza typ pierwszego i kolejnego zlecenia, równoczesne
 tworzenie pierwszego zlecenia, generowanie i ponowne użycie kodu, dostęp po
 skanie, potwierdzenie naklejenia, panel z finalnym raportem, zgłoszenie
-wymiany, unieważnienie starego kodu i potwierdzenie nowego.
+wymiany, wymianę przez przydzielonego serwisanta przed utworzeniem wizyty,
+zgodność historii QR dla firmy i serwisanta, unieważnienie starego kodu
+i potwierdzenie nowego po uzgodnieniu wizyty.
 
 Domyślnie testy korzystają z H2. Żeby uruchomić scenariusze A–Z na PostgreSQL 17,
 wskaż pustą, odseparowaną bazę testową i uruchom polecenie poniżej. Aplikacja

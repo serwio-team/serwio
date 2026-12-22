@@ -113,30 +113,83 @@ class QrReplacementApiTest extends OrderApiFixture {
     }
 
     @Test
-    void onlyAnAssignedPerformerCanReplaceACodeWithoutARequest() throws Exception {
+    void assignedTechniciansCanReplaceACodeWithoutAVisitOrRequest() throws Exception {
         var publicId = createCode(serviceObject);
         var company = login(companyA);
         var performer = login(technicianLogin);
-        put(company, body(0, List.of(a1.getId(), a2.getId()), List.of(), t1.getId())).andExpect(status().isOk());
         replace(publicId, performer).andExpect(status().isNotFound());
-        var visitId = postDraft(orderId, company, List.of(t1.getId()), t1.getId());
-
         replace(publicId, company).andExpect(status().isForbidden());
         replace(publicId, login(owner)).andExpect(status().isForbidden());
-        replace(publicId, login(t2.getUser())).andExpect(status().isNotFound());
+
+        put(company, body(0, List.of(a2.getId()), List.of(t1.getId()), t1.getId())).andExpect(status().isOk());
+        mvc.perform(get(orderPath(orderId)).session(performer)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.canReplaceQr").value(true));
+        var unassignedColleague = technician(account("TECHNICIAN", "ACTIVE"), a1, "Bez przydziału", true);
+        replace(publicId, login(unassignedColleague.getUser())).andExpect(status().isNotFound());
+        replace(publicId, login(tb1.getUser())).andExpect(status().isNotFound());
         mvc.perform(post(codePath(publicId) + "/replace").session(performer)).andExpect(status().isForbidden());
         replace(publicId, performer).andExpect(status().isOk());
         assertThat(requests.findByServiceObjectIdAndClosedAtIsNull(serviceObject.getId())).isEmpty();
-        var current = objects.findById(serviceObject.getId()).orElseThrow().getPublicId();
+        var replacement = objects.findById(serviceObject.getId()).orElseThrow().getPublicId();
+        assertThat(replacement).isNotEqualTo(publicId);
+        assertThat(visits.findAllByServiceOrderIdOrderByCreatedAtDescIdAsc(orderId)).isEmpty();
+        mvc.perform(post(codePath(replacement) + "/confirm").session(performer).with(csrf()))
+                .andExpect(status().isNotFound());
+
+        var visitId = postDraft(orderId, company, List.of(t1.getId()), t1.getId());
+        var otherAssignee = login(t2.getUser());
+        mvc.perform(get(orderPath(orderId)).session(otherAssignee)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.canReplaceQr").value(true));
+        replace(replacement, otherAssignee).andExpect(status().isOk());
+        var latestCode = objects.findById(serviceObject.getId()).orElseThrow().getPublicId();
         mvc.perform(post(orderPath(orderId) + "/visits/" + visitId + "/cancel").session(company).with(csrf()))
                 .andExpect(status().isOk());
-        replace(current, performer).andExpect(status().isNotFound());
+        mvc.perform(get(orderPath(orderId)).session(performer)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.canReplaceQr").value(true));
+        replace(latestCode, performer).andExpect(status().isOk());
+        var currentCode = objects.findById(serviceObject.getId()).orElseThrow().getPublicId();
+
+        put(company, body(1, List.of(a2.getId()), List.of(), t2.getId())).andExpect(status().isOk());
+        mvc.perform(get(orderPath(orderId)).session(performer)).andExpect(status().isNotFound());
+        replace(currentCode, performer).andExpect(status().isNotFound());
+        mvc.perform(get(orderPath(orderId)).session(otherAssignee)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.canReplaceQr").value(true));
+
+        orderAction(orderId, "cancel", company).andExpect(status().isOk());
+        mvc.perform(get(orderPath(orderId)).session(otherAssignee)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.canReplaceQr").value(false));
+        replace(currentCode, otherAssignee).andExpect(status().isNotFound());
+        assertThat(objects.findById(serviceObject.getId()).orElseThrow().getPublicId()).isEqualTo(currentCode);
+    }
+
+    @Test
+    void cannotReplaceIsConsistentForAnInactiveObjectOrMissingActiveCode() throws Exception {
+        var company = login(companyA);
+        var assignee = login(technicianLogin);
+        put(company, body(0, List.of(a1.getId()), List.of(), t1.getId())).andExpect(status().isOk());
+        mvc.perform(get(orderPath(orderId)).session(assignee)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.canReplaceQr").value(false));
+
+        var code = createCode(serviceObject);
+        var inactiveTechnician = login(tInactive.getUser());
+        replace(code, inactiveTechnician).andExpect(status().isNotFound());
+        jdbc.update("update service_object_qr_code set status = 'REVOKED' where public_id = ?", code);
+        mvc.perform(get(orderPath(orderId)).session(assignee)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.canReplaceQr").value(false));
+        replace(code, assignee).andExpect(status().isNotFound());
+
+        var activeCode = createCode(serviceObject);
+        assertThat(activeCode).isNotEqualTo(code);
+        jdbc.update("update service_object set active = false where id = ?", serviceObject.getId());
+        mvc.perform(get(orderPath(orderId)).session(assignee)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.canReplaceQr").value(false));
+        replace(activeCode, assignee).andExpect(status().isNotFound());
     }
 
     @Test
     void concurrentReplacementsProduceOneNewCode() throws Exception {
         var publicId = createCode(serviceObject);
-        confirmVisit(login(companyA), List.of(t1.getId()), t1, nextTuesday(9));
+        put(login(companyA), body(0, List.of(a1.getId()), List.of(), t1.getId())).andExpect(status().isOk());
         var first = login(technicianLogin);
         var second = login(technicianLogin);
         assertThat(concurrently(
@@ -151,7 +204,7 @@ class QrReplacementApiTest extends OrderApiFixture {
     void rollbackKeepsTheOriginalCodeAndTheOpenRequest() throws Exception {
         var publicId = createCode(serviceObject);
         request(serviceObject.getId(), login(owner), "{}").andExpect(status().isCreated());
-        confirmVisit(login(companyA), List.of(t1.getId()), t1, nextTuesday(9));
+        put(login(companyA), body(0, List.of(), List.of(t1.getId()), t1.getId())).andExpect(status().isOk());
         var performer = login(technicianLogin);
         new TransactionTemplate(transactionManager).executeWithoutResult(transaction -> {
             try {
@@ -293,6 +346,9 @@ class QrReplacementApiTest extends OrderApiFixture {
         mvc.perform(get(path).session(assigned)).andExpect(status().isOk());
         var newMember = technician(account("TECHNICIAN", "ACTIVE"), a1, "Nowy serwisant oddziału", true);
         mvc.perform(get(path).session(login(newMember.getUser()))).andExpect(status().isNotFound());
+        jdbc.update("update service_object set active = false where id = ?", serviceObject.getId());
+        mvc.perform(get(path).session(company)).andExpect(status().isOk());
+        mvc.perform(get(path).session(assigned)).andExpect(status().isOk());
     }
 
     @Test

@@ -1,5 +1,5 @@
 package serwio.order.model;
 
 public enum OrderType {
-    REPAIR, INSPECTION
+    FIRST_SERVICE, REPAIR, INSPECTION
 }

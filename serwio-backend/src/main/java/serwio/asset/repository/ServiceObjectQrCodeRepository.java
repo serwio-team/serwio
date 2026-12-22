@@ -12,6 +12,7 @@ import serwio.asset.model.ServiceObjectQrCode;
 public interface ServiceObjectQrCodeRepository extends JpaRepository<ServiceObjectQrCode, UUID> {
     Optional<ServiceObjectQrCode> findByPublicId(UUID publicId);
     List<ServiceObjectQrCode> findAllByServiceObjectIdOrderByGeneratedAtDescIdAsc(UUID serviceObjectId);
+    List<ServiceObjectQrCode> findAllByServiceObjectIdAndStatus(UUID serviceObjectId, ServiceObjectQrCode.Status status);
 
     @Query("""
             select code.publicId from ServiceObjectQrCode code

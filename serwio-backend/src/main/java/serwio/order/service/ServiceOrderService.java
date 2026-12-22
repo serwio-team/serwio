@@ -66,6 +66,13 @@ public class ServiceOrderService {
             throw new ConflictException("LOCATION_AVAILABILITY_REQUIRED",
                     "Ustaw godziny dostępności tej lokalizacji, aby utworzyć zlecenie.");
         }
+        var firstOrder = !orders.existsByServiceObjectId(object.getId());
+        if (firstOrder && request.orderType() != OrderType.FIRST_SERVICE) {
+            throw new ConflictException("ORDER_TYPE_NOT_AVAILABLE", "Wybierz typ pierwszego zlecenia serwisowego.");
+        }
+        if (!firstOrder && request.orderType() == OrderType.FIRST_SERVICE) {
+            throw new ConflictException("ORDER_TYPE_NOT_AVAILABLE", "Urządzenie ma już pierwsze zlecenie. Wybierz naprawę lub przegląd.");
+        }
         var now = OffsetDateTime.now(ZoneOffset.UTC);
         qrCodes.ensureActiveCode(object, account, now);
         var order = new ServiceOrder();

@@ -7,12 +7,52 @@ import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.Executors;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.jdbc.core.JdbcTemplate;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.when;
 
 class QrLifecycleFlowTest extends HttpFlowFixture {
+    @Autowired JdbcTemplate jdbc;
+
+    @Test
+    void simultaneousFirstOrdersCreateOneOrderAndOneActiveCode() throws Exception {
+        var owner = api();
+        owner.login("owner@example.com", COMPANY_PASSWORD);
+        var secondOwner = api();
+        secondOwner.login("owner@example.com", COMPANY_PASSWORD);
+        var start = LocalDate.now(WARSAW).plusDays(5).atTime(9, 0).atZone(WARSAW).toOffsetDateTime();
+        var objectId = createDevice(owner, start);
+        var request = orderRequest(objectId, "FIRST_SERVICE");
+
+        try (var executor = Executors.newFixedThreadPool(2)) {
+            var first = executor.submit(() -> owner.postResponse("/api/service-orders", request));
+            var second = executor.submit(() -> secondOwner.postResponse("/api/service-orders", request));
+            var results = List.of(first.get(), second.get());
+            assertThat(results.stream().map(ApiResponse::status).toList()).containsExactlyInAnyOrder(201, 409);
+            var conflict = results.stream().filter(result -> result.status() == 409).findFirst().orElseThrow();
+            assertThat(conflict.body().path("code").asText()).isEqualTo("ORDER_TYPE_NOT_AVAILABLE");
+        }
+
+        var id = UUID.fromString(objectId);
+        assertThat(jdbc.queryForObject("select count(*) from service_order where service_object_id = ?",
+                Integer.class, id)).isEqualTo(1);
+        assertThat(jdbc.queryForObject("select count(*) from service_object_qr_code where service_object_id = ? and status = 'ACTIVE'",
+                Integer.class, id)).isEqualTo(1);
+        assertThat(jdbc.queryForObject("""
+                select count(*) from order_status_history h join service_order o on h.service_order_id = o.id
+                where o.service_object_id = ? and h.status = 'NEW'
+                """, Integer.class, id)).isEqualTo(1);
+        var objectPath = "/api/service-objects/" + objectId;
+        var publicId = owner.get(objectPath).path("publicId").asText();
+        var next = owner.post("/api/service-orders", 201, orderRequest(objectId, "REPAIR"));
+        assertThat(next.path("firstOrder").asBoolean()).isFalse();
+        assertThat(owner.get(objectPath).path("publicId").asText()).isEqualTo(publicId);
+    }
+
     @Test
     void generatesScansAndReplacesTheCodeAcrossTwoOrders() throws Exception {
         when(visitClock.getZone()).thenReturn(ZoneOffset.UTC);
@@ -27,10 +67,13 @@ class QrLifecycleFlowTest extends HttpFlowFixture {
         var panelPath = objectPath + "/panel";
         assertThat(owner.get(objectPath).path("qrWillBeGenerated").asBoolean()).isTrue();
 
-        var first = owner.post("/api/service-orders", 201, orderRequest(objectId, "REPAIR"));
+        assertThat(owner.get(objectPath).path("firstOrderRequired").asBoolean()).isTrue();
+        var first = owner.post("/api/service-orders", 201, orderRequest(objectId, "FIRST_SERVICE"));
         var firstId = first.path("id").asText();
         var firstPath = "/api/service-orders/" + firstId;
         assertThat(first.path("firstOrder").asBoolean()).isTrue();
+        assertThat(first.path("orderType").asText()).isEqualTo("FIRST_SERVICE");
+        assertThat(owner.get(objectPath).path("firstOrderRequired").asBoolean()).isFalse();
         assertThat(first.path("qrCode").path("generated").asBoolean()).isTrue();
         var originalCode = owner.get(objectPath).path("publicId").asText();
         var originalPath = "/api/qr-codes/" + originalCode;
@@ -41,6 +84,13 @@ class QrLifecycleFlowTest extends HttpFlowFixture {
         technician.request("GET", originalPath, 404, null, null);
 
         var firstVisit = scheduleVisit(users, firstPath, start);
+        assertThat(technician.get(firstPath).path("orderType").asText()).isEqualTo("FIRST_SERVICE");
+        for (var reader : List.of(owner, company, technician)) {
+            assertThat(reader.get("/api/service-orders")).anySatisfy(item -> {
+                assertThat(item.path("id").asText()).isEqualTo(firstId);
+                assertThat(item.path("orderType").asText()).isEqualTo("FIRST_SERVICE");
+            });
+        }
         var scanned = technician.get(originalPath);
         assertThat(scanned.path("serviceObjectId").asText()).isEqualTo(objectId);
         assertThat(scanned.path("canConfirmApplication").asBoolean()).isTrue();
@@ -58,6 +108,7 @@ class QrLifecycleFlowTest extends HttpFlowFixture {
         var secondId = second.path("id").asText();
         var secondPath = "/api/service-orders/" + secondId;
         assertThat(second.path("firstOrder").asBoolean()).isFalse();
+        assertThat(second.path("orderType").asText()).isEqualTo("INSPECTION");
         assertThat(company.get(secondPath).path("qrLabel").path("path").asText()).isEqualTo("/o/" + originalCode);
         scheduleVisit(users, secondPath, start.plusHours(3));
         var details = technician.get(secondPath);
@@ -89,6 +140,7 @@ class QrLifecycleFlowTest extends HttpFlowFixture {
         var panel = technician.get(panelPath);
         assertThat(panel.path("currentOrder").path("id").asText()).isEqualTo(secondId);
         assertThat(panel.path("orderHistory").path(0).path("id").asText()).isEqualTo(firstId);
+        assertThat(panel.path("orderHistory").path(0).path("orderType").asText()).isEqualTo("FIRST_SERVICE");
         assertThat(panel.path("finalReports").path(0).path("serviceOrderId").asText()).isEqualTo(firstId);
     }
 

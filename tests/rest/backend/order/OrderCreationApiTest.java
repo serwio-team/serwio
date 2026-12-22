@@ -18,13 +18,19 @@ class OrderCreationApiTest extends OrderApiFixture {
         var session = login(owner);
         var foreign = login(account("ASSET_OWNER", "ACTIVE"));
         var before = orders.count();
-        createOrder(foreign, serviceObject.getId(), "REPAIR").andExpect(status().isNotFound());
-        createOrder(session, UUID.randomUUID(), "REPAIR").andExpect(status().isNotFound());
+        createOrder(foreign, serviceObject.getId(), "FIRST_SERVICE").andExpect(status().isNotFound());
+        createOrder(session, UUID.randomUUID(), "FIRST_SERVICE").andExpect(status().isNotFound());
         createOrder(session, serviceObject.getId(), "OTHER").andExpect(status().isBadRequest());
         createOrder(session, serviceObject.getId(), "INSPECTION").andExpect(status().isServiceUnavailable());
+        mvc.perform(post(ORDERS_PATH).session(session).with(csrf()).contentType("application/json")
+                .content(mapper.writeValueAsString(Map.of("serviceObjectId", serviceObject.getId(),
+                        "description", "Potrzebny serwis")))).andExpect(status().isBadRequest());
+        mvc.perform(post(ORDERS_PATH).session(session)).andExpect(status().isForbidden());
+        mvc.perform(post(ORDERS_PATH).with(csrf())).andExpect(status().isUnauthorized());
+        createOrder(login(companyA), serviceObject.getId(), "FIRST_SERVICE").andExpect(status().isForbidden());
         mvc.perform(delete("/api/service-objects/" + serviceObject.getId()).session(session).with(csrf()))
                 .andExpect(status().isNoContent());
-        createOrder(session, serviceObject.getId(), "REPAIR").andExpect(status().isNotFound());
+        createOrder(session, serviceObject.getId(), "FIRST_SERVICE").andExpect(status().isNotFound());
         assertThat(orders.count()).isEqualTo(before);
     }
 

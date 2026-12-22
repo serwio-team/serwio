@@ -36,7 +36,7 @@ Pusta strona zwraca `[]`.
     "serviceObjectName": "Klimatyzator",
     "locationId": "130cae98-5857-4c56-ba87-90c0276feda4",
     "locationName": "Biuro Warszawa",
-    "orderType": "REPAIR",
+    "orderType": "FIRST_SERVICE",
     "currentStatus": "ASSIGNED",
     "createdAt": "2026-11-23T08:15:00Z"
   }
@@ -62,8 +62,8 @@ brakuje koordynatora, pole `coordinator` przyjmuje `null`.
   "addressLine": "Testowa 1",
   "city": "Warszawa",
   "timezone": "Europe/Warsaw",
-  "orderType": "REPAIR",
-  "description": "Klimatyzator nie chłodzi.",
+  "orderType": "FIRST_SERVICE",
+  "description": "Pierwsza obsługa klimatyzatora.",
   "currentStatus": "ASSIGNED",
   "createdAt": "2026-11-23T08:15:00Z",
   "coordinator": {

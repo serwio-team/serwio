@@ -1,5 +1,7 @@
 package serwio.rest.order;
 
+import java.time.Instant;
+import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
 import java.util.Map;
 import java.util.UUID;
@@ -18,6 +20,8 @@ import serwio.asset.repository.ServiceObjectQrCodeRepository;
 import serwio.restsupport.OrderApiFixture;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.containsInAnyOrder;
+import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -32,6 +36,8 @@ class ServiceOrderQrGenerationTest extends OrderApiFixture {
     @Override
     @BeforeEach
     protected void setUp() {
+        when(visitClock.getZone()).thenReturn(ZoneOffset.UTC);
+        when(visitClock.instant()).thenAnswer(invocation -> Instant.now());
         owner = accounts.findByEmail("owner@example.com").orElseThrow();
         serviceObject = objectAtNewLocation(owners.findByUserId(owner.getId()).orElseThrow(), "Lokalizacja QR");
     }
@@ -39,7 +45,8 @@ class ServiceOrderQrGenerationTest extends OrderApiFixture {
     @Test
     void createsOneCodeForTheFirstAndLaterOrdersWithGenerationAudit() throws Exception {
         var session = ownerWithAvailability();
-        createOrder(session).andExpect(status().isCreated());
+        createOrder(session, "FIRST_SERVICE").andExpect(status().isCreated())
+                .andExpect(jsonPath("$.orderType").value("FIRST_SERVICE"));
 
         var object = objects.findById(serviceObject.getId()).orElseThrow();
         assertThat(object.getPublicId()).isNotNull();
@@ -50,21 +57,38 @@ class ServiceOrderQrGenerationTest extends OrderApiFixture {
         assertThat(code.getGeneratedAt()).isEqualTo(object.getQrGeneratedAt());
         assertThat(code.getConfirmedAt()).isNull();
 
-        createOrder(session).andExpect(status().isCreated());
+        createOrder(session, "REPAIR").andExpect(status().isCreated())
+                .andExpect(jsonPath("$.orderType").value("REPAIR"));
+        createOrder(session, "INSPECTION").andExpect(status().isCreated())
+                .andExpect(jsonPath("$.orderType").value("INSPECTION"));
         assertThat(objects.findById(object.getId()).orElseThrow().getPublicId()).isEqualTo(code.getPublicId());
         assertThat(codeCount(object.getId())).isEqualTo(1);
     }
 
     @Test
-    void concurrentOrdersReuseOneCode() throws Exception {
+    void concurrentFirstOrdersCreateOnlyOneOrderAndCode() throws Exception {
         var firstSession = ownerWithAvailability();
         var secondSession = login(owner);
         var results = concurrently(
-                () -> createOrder(firstSession).andExpect(status().isCreated()).andReturn(),
-                () -> createOrder(secondSession).andExpect(status().isCreated()).andReturn());
+                () -> createOrder(firstSession, "FIRST_SERVICE").andReturn(),
+                () -> createOrder(secondSession, "FIRST_SERVICE").andReturn());
 
-        assertThat(results.getFirst().getResponse().getHeader("Location"))
-                .isNotEqualTo(results.getLast().getResponse().getHeader("Location"));
+        assertThat(results.stream().map(result -> result.getResponse().getStatus()).toList())
+                .containsExactlyInAnyOrder(201, 409);
+        var rejected = results.stream().filter(result -> result.getResponse().getStatus() == 409).findFirst().orElseThrow();
+        assertThat(mapper.readTree(rejected.getResponse().getContentAsString()).path("code").asText())
+                .isEqualTo("ORDER_TYPE_NOT_AVAILABLE");
+        assertThat(jdbc.queryForObject("select count(*) from service_order where service_object_id = ?",
+                Integer.class, serviceObject.getId())).isEqualTo(1);
+        assertThat(jdbc.queryForObject("""
+                select count(*) from order_status_history h join service_order o on h.service_order_id = o.id
+                where o.service_object_id = ? and h.status = 'NEW'
+                """, Integer.class, serviceObject.getId())).isEqualTo(1);
+        assertThat(codeCount(serviceObject.getId())).isEqualTo(1);
+        var publicId = objects.findById(serviceObject.getId()).orElseThrow().getPublicId();
+        createOrder(firstSession, "REPAIR").andExpect(status().isCreated())
+                .andExpect(jsonPath("$.firstOrder").value(false));
+        assertThat(objects.findById(serviceObject.getId()).orElseThrow().getPublicId()).isEqualTo(publicId);
         assertThat(codeCount(serviceObject.getId())).isEqualTo(1);
     }
 
@@ -73,7 +97,7 @@ class ServiceOrderQrGenerationTest extends OrderApiFixture {
         var session = ownerWithAvailability();
         new TransactionTemplate(transactionManager).executeWithoutResult(transaction -> {
             try {
-                createOrder(session).andExpect(status().isCreated());
+                createOrder(session, "FIRST_SERVICE").andExpect(status().isCreated());
             } catch (Exception exception) {
                 throw new AssertionError(exception);
             }
@@ -88,6 +112,8 @@ class ServiceOrderQrGenerationTest extends OrderApiFixture {
         assertThat(object.getQrGeneratedAt()).isNull();
         assertThat(jdbc.queryForObject("select count(*) from service_order where service_object_id = ?",
                 Integer.class, object.getId())).isZero();
+        createOrder(session, "FIRST_SERVICE").andExpect(status().isCreated())
+                .andExpect(jsonPath("$.firstOrder").value(true));
     }
 
     @Test
@@ -97,12 +123,102 @@ class ServiceOrderQrGenerationTest extends OrderApiFixture {
         jdbc.update("update service_object set public_id = ?, qr_generated_at = ? where id = ?",
                 publicId, generatedAt, serviceObject.getId());
 
-        createOrder(ownerWithAvailability()).andExpect(status().isCreated());
+        var session = ownerWithAvailability();
+        mvc.perform(get("/api/service-objects/" + serviceObject.getId()).session(session))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.firstOrderRequired").value(true))
+                .andExpect(jsonPath("$.qrWillBeGenerated").value(false));
+        createOrder(session, "FIRST_SERVICE").andExpect(status().isCreated());
 
         var code = qrCodes.findByPublicId(publicId).orElseThrow();
         assertThat(code.getGeneratedAt()).isEqualTo(generatedAt);
         assertThat(code.getGeneratedByUser()).isNull();
         assertThat(codeCount(serviceObject.getId())).isEqualTo(1);
+    }
+
+    @Test
+    void firstOrderKeepsAnExistingConfirmedCodeAndItsAudit() throws Exception {
+        var existing = storedCode(ServiceObjectQrCode.Status.ACTIVE);
+        var technician = accounts.findByEmail("technician@example.com").orElseThrow();
+        var confirmedAt = existing.getGeneratedAt().plusHours(1);
+        existing.setConfirmedAt(confirmedAt);
+        existing.setConfirmedByUser(technician);
+        qrCodes.saveAndFlush(existing);
+        setCurrentCode(existing);
+        var session = ownerWithAvailability();
+
+        mvc.perform(get("/api/service-objects/" + serviceObject.getId()).session(session))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.firstOrderRequired").value(true))
+                .andExpect(jsonPath("$.qrWillBeGenerated").value(false));
+        createOrder(session, "FIRST_SERVICE").andExpect(status().isCreated())
+                .andExpect(jsonPath("$.qrCode.confirmed").value(true))
+                .andExpect(jsonPath("$.qrCode.confirmedByUserId").value(technician.getId().toString()));
+
+        var object = objects.findById(serviceObject.getId()).orElseThrow();
+        var unchanged = qrCodes.findByPublicId(existing.getPublicId()).orElseThrow();
+        assertThat(object.getPublicId()).isEqualTo(existing.getPublicId());
+        assertThat(object.getQrGeneratedAt()).isEqualTo(existing.getGeneratedAt());
+        assertThat(unchanged.getConfirmedAt()).isEqualTo(confirmedAt);
+        assertThat(unchanged.getGeneratedByUser().getId()).isEqualTo(owner.getId());
+        assertThat(codeCount(object.getId())).isEqualTo(1);
+    }
+
+    @Test
+    void generatesNewCodeWhenTheReferencedCodeWasRevoked() throws Exception {
+        var revoked = storedCode(ServiceObjectQrCode.Status.REVOKED);
+        setCurrentCode(revoked);
+        var session = ownerWithAvailability();
+        mvc.perform(get("/api/service-objects/" + serviceObject.getId()).session(session))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.qrWillBeGenerated").value(true))
+                .andExpect(jsonPath("$.qrCode.generated").value(false));
+
+        createOrder(session, "FIRST_SERVICE").andExpect(status().isCreated())
+                .andExpect(jsonPath("$.qrCode.generated").value(true))
+                .andExpect(jsonPath("$.qrCode.confirmed").value(false));
+
+        var object = objects.findById(serviceObject.getId()).orElseThrow();
+        assertThat(object.getPublicId()).isNotEqualTo(revoked.getPublicId());
+        var active = qrCodes.findByPublicId(object.getPublicId()).orElseThrow();
+        assertThat(active.getStatus()).isEqualTo(ServiceObjectQrCode.Status.ACTIVE);
+        assertThat(active.getGeneratedByUser().getId()).isEqualTo(owner.getId());
+        assertThat(active.getGeneratedAt()).isEqualTo(object.getQrGeneratedAt());
+        var old = qrCodes.findByPublicId(revoked.getPublicId()).orElseThrow();
+        assertThat(old.getStatus()).isEqualTo(ServiceObjectQrCode.Status.REVOKED);
+        assertThat(old.getRevokedAt()).isEqualTo(revoked.getRevokedAt());
+        assertThat(codeCount(object.getId())).isEqualTo(2);
+        mvc.perform(get("/api/qr-codes/" + revoked.getPublicId()).session(session))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("REVOKED"));
+    }
+
+    @Test
+    void restoresThePointerToAnExistingActiveCodeInsteadOfGeneratingAnother() throws Exception {
+        var revoked = storedCode(ServiceObjectQrCode.Status.REVOKED);
+        var active = storedCode(ServiceObjectQrCode.Status.ACTIVE);
+        setCurrentCode(revoked);
+
+        createOrder(ownerWithAvailability(), "FIRST_SERVICE").andExpect(status().isCreated());
+
+        var object = objects.findById(serviceObject.getId()).orElseThrow();
+        assertThat(object.getPublicId()).isEqualTo(active.getPublicId());
+        assertThat(object.getQrGeneratedAt()).isEqualTo(active.getGeneratedAt());
+        assertThat(codeCount(object.getId())).isEqualTo(2);
+        assertThat(qrCodes.findAllByServiceObjectIdAndStatus(object.getId(), ServiceObjectQrCode.Status.ACTIVE))
+                .hasSize(1);
+    }
+
+    @Test
+    void rejectsAmbiguousActiveCodesWithoutCreatingAnOrder() throws Exception {
+        var first = storedCode(ServiceObjectQrCode.Status.ACTIVE);
+        storedCode(ServiceObjectQrCode.Status.ACTIVE);
+        setCurrentCode(first);
+
+        createOrder(ownerWithAvailability(), "FIRST_SERVICE").andExpect(status().isConflict());
+
+        assertThat(orders.existsByServiceObjectId(serviceObject.getId())).isFalse();
+        assertThat(codeCount(serviceObject.getId())).isEqualTo(2);
+        assertThat(objects.findById(serviceObject.getId()).orElseThrow().getPublicId()).isEqualTo(first.getPublicId());
     }
 
     @Test
@@ -133,16 +249,17 @@ class ServiceOrderQrGenerationTest extends OrderApiFixture {
         var objectPath = "/api/service-objects/" + serviceObject.getId();
         mvc.perform(get(objectPath).session(session))
                 .andExpect(status().isOk())
+                .andExpect(jsonPath("$.firstOrderRequired").value(true))
                 .andExpect(jsonPath("$.qrWillBeGenerated").value(true))
                 .andExpect(jsonPath("$.qrCode.generated").value(false));
 
-        var orderUrl = createOrder(session).andExpect(status().isCreated())
+        var orderUrl = createOrder(session, "FIRST_SERVICE").andExpect(status().isCreated())
                 .andExpect(jsonPath("$.firstOrder").value(true))
                 .andExpect(jsonPath("$.qrCode.generated").value(true))
                 .andExpect(jsonPath("$.qrCode.generatedAt").isString())
                 .andExpect(jsonPath("$.qrCode.confirmed").value(false))
                 .andReturn().getResponse().getHeader("Location");
-        createOrder(session).andExpect(status().isCreated()).andExpect(jsonPath("$.firstOrder").value(false));
+        createOrder(session, "REPAIR").andExpect(status().isCreated()).andExpect(jsonPath("$.firstOrder").value(false));
 
         var technician = accounts.findByEmail("technician@example.com").orElseThrow();
         var confirmedAt = now().truncatedTo(ChronoUnit.SECONDS);
@@ -151,6 +268,7 @@ class ServiceOrderQrGenerationTest extends OrderApiFixture {
 
         mvc.perform(get(objectPath).session(session))
                 .andExpect(status().isOk())
+                .andExpect(jsonPath("$.firstOrderRequired").value(false))
                 .andExpect(jsonPath("$.qrWillBeGenerated").value(false))
                 .andExpect(jsonPath("$.qrCode.confirmed").value(true))
                 .andExpect(jsonPath("$.qrCode.confirmedByUserId").value(technician.getId().toString()))
@@ -174,12 +292,47 @@ class ServiceOrderQrGenerationTest extends OrderApiFixture {
                 now().minusDays(2), now().minusDays(1), historical.getId());
         var session = ownerWithAvailability();
 
-        createOrder(session).andExpect(status().isCreated())
+        mvc.perform(get("/api/service-objects/" + serviceObject.getId()).session(session))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.firstOrderRequired").value(false))
+                .andExpect(jsonPath("$.qrWillBeGenerated").value(true));
+        createOrder(session, "FIRST_SERVICE").andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("ORDER_TYPE_NOT_AVAILABLE"));
+        createOrder(session, "INSPECTION").andExpect(status().isCreated())
                 .andExpect(jsonPath("$.firstOrder").value(false))
                 .andExpect(jsonPath("$.qrCode.generated").value(true));
         mvc.perform(get(orderPath(historical.getId())).session(session))
                 .andExpect(status().isOk())
+                .andExpect(jsonPath("$.orderType").value("REPAIR"))
                 .andExpect(jsonPath("$.firstOrder").value(true));
+    }
+
+    @Test
+    void requiresTheFirstServiceTypeOnlyBeforeTheFirstOrder() throws Exception {
+        var session = ownerWithAvailability();
+        for (var type : new String[]{"REPAIR", "INSPECTION"}) {
+            createOrder(session, type).andExpect(status().isConflict())
+                    .andExpect(jsonPath("$.code").value("ORDER_TYPE_NOT_AVAILABLE"));
+        }
+        assertThat(codeCount(serviceObject.getId())).isZero();
+        assertThat(orders.existsByServiceObjectId(serviceObject.getId())).isFalse();
+
+        var url = createOrder(session, "FIRST_SERVICE").andExpect(status().isCreated())
+                .andReturn().getResponse().getHeader("Location");
+        var id = url.substring(url.lastIndexOf('/') + 1);
+        var company = login(accounts.findByEmail("company@example.com").orElseThrow());
+        for (var reader : new MockHttpSession[]{session, company}) {
+            mvc.perform(get(url).session(reader)).andExpect(status().isOk())
+                    .andExpect(jsonPath("$.orderType").value("FIRST_SERVICE"));
+            mvc.perform(get(ORDERS_PATH).session(reader)).andExpect(status().isOk())
+                    .andExpect(jsonPath("$[?(@.id == '%s')].orderType".formatted(id), containsInAnyOrder("FIRST_SERVICE")));
+        }
+        mvc.perform(post(url + "/cancel").session(company).with(csrf())).andExpect(status().isOk());
+        createOrder(session, "FIRST_SERVICE").andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("ORDER_TYPE_NOT_AVAILABLE"));
+        mvc.perform(get("/api/service-objects/" + serviceObject.getId()).session(session))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.firstOrderRequired").value(false));
+        assertThat(codeCount(serviceObject.getId())).isEqualTo(1);
     }
 
     private MockHttpSession ownerWithAvailability() throws Exception {
@@ -188,15 +341,34 @@ class ServiceOrderQrGenerationTest extends OrderApiFixture {
         return session;
     }
 
-    private ResultActions createOrder(MockHttpSession session) throws Exception {
+    private ResultActions createOrder(MockHttpSession session, String type) throws Exception {
         return mvc.perform(post(ORDERS_PATH).session(session).with(csrf()).contentType("application/json")
                 .content(mapper.writeValueAsString(Map.of("serviceObjectId", serviceObject.getId(),
-                        "orderType", "REPAIR", "description", "Urządzenie nie chłodzi."))));
+                        "orderType", type, "description", "Urządzenie nie chłodzi."))));
     }
 
     private int codeCount(UUID objectId) {
         return jdbc.queryForObject("select count(*) from service_object_qr_code where service_object_id = ?",
                 Integer.class, objectId);
+    }
+
+    private ServiceObjectQrCode storedCode(ServiceObjectQrCode.Status status) {
+        var code = new ServiceObjectQrCode();
+        code.setServiceObject(serviceObject);
+        code.setPublicId(UUID.randomUUID());
+        code.setStatus(status);
+        code.setGeneratedByUser(owner);
+        code.setGeneratedAt(now().minusDays(1).truncatedTo(ChronoUnit.SECONDS));
+        if (status == ServiceObjectQrCode.Status.REVOKED) {
+            code.setRevokedAt(code.getGeneratedAt().plusHours(2));
+            code.setRevokedByUser(accounts.findByEmail("technician@example.com").orElseThrow());
+        }
+        return qrCodes.saveAndFlush(code);
+    }
+
+    private void setCurrentCode(ServiceObjectQrCode code) {
+        jdbc.update("update service_object set public_id = ?, qr_generated_at = ? where id = ?",
+                code.getPublicId(), code.getGeneratedAt(), serviceObject.getId());
     }
 
     private ServiceObject demoObject() {

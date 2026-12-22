@@ -52,7 +52,7 @@ Prosty dashboard zapewnia:
 - widok proponowanych terminów, ich akceptację, odrzucenie lub propozycję zmiany,
 - śledzenie statusów i przeglądanie historii serwisowej.
 
-Po dodaniu obiektu właściciel może utworzyć **pierwsze zlecenie**, np. przegląd. Trafia ono do odpowiedniej firmy serwisowej.
+Po dodaniu obiektu właściciel może utworzyć **pierwsze zlecenie serwisowe**. Obejmuje ono sprawdzenie urządzenia, uzupełnienie jego opisu i naklejenie kodu QR, jeśli wymaga tego stan kodu. Trafia do odpowiedniej firmy serwisowej. Kolejne zlecenia mają typ naprawy lub przeglądu.
 
 ### 3.2. Firma serwisowa
 

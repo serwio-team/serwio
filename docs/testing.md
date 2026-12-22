@@ -14,7 +14,8 @@ Oba scenariusze A–Z zaczynają się od rejestracji nowego właściciela. Obejm
 utworzenie obiektu, przydział, potwierdzenie terminu, wykonanie wizyty, finalizację
 raportu oraz zamknięcie z odczytem historii. Przypadek przeglądu wymaga drugiej wizyty.
 
-`QrLifecycleFlowTest` sprawdza generowanie i ponowne użycie kodu, dostęp po
+`QrLifecycleFlowTest` sprawdza typ pierwszego i kolejnego zlecenia, równoczesne
+tworzenie pierwszego zlecenia, generowanie i ponowne użycie kodu, dostęp po
 skanie, potwierdzenie naklejenia, panel z finalnym raportem, zgłoszenie
 wymiany, unieważnienie starego kodu i potwierdzenie nowego.
 

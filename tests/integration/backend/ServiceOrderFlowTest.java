@@ -119,7 +119,7 @@ class ServiceOrderFlowTest extends HttpFlowFixture {
         for (int i = 0; i < 2; i++) {
             var orderId = owner.post("/api/service-orders", 201, Map.of(
                     "serviceObjectId", objectId,
-                    "orderType", "REPAIR",
+                    "orderType", i == 0 ? "FIRST_SERVICE" : "REPAIR",
                     "description", "Weryfikacja rezerwacji " + i)).path("id").asText();
             var orderPath = "/api/service-orders/" + orderId;
             company.put(orderPath + "/assignment", 200, Map.of(
@@ -175,7 +175,8 @@ class ServiceOrderFlowTest extends HttpFlowFixture {
                 "type", "AC", "serialNumber", suffix)).path("id").asText();
         assertThat(owner.get("/api/service-objects/" + objectId).path("locationId").asText()).isEqualTo(locationId);
         var orderRequest = Map.of("serviceObjectId", objectId, "orderType", orderType, "description", "Urządzenie nie chłodzi.");
-        assertThat(owner.post("/api/service-orders", 409, orderRequest).path("code").asText())
+        var firstRequest = Map.of("serviceObjectId", objectId, "orderType", "FIRST_SERVICE", "description", "Pierwsza obsługa.");
+        assertThat(owner.post("/api/service-orders", 409, firstRequest).path("code").asText())
                 .isEqualTo("LOCATION_AVAILABILITY_REQUIRED");
         assertThat(owner.get("/api/service-orders")).isEmpty();
         owner.put("/api/locations/" + locationId + "/availability", 200, Map.of("days", List.of(
@@ -183,6 +184,10 @@ class ServiceOrderFlowTest extends HttpFlowFixture {
 
         var company = api();
         company.login("company@example.com", COMPANY_PASSWORD);
+        var initial = owner.post("/api/service-orders", 201, firstRequest);
+        assertThat(initial.path("orderType").asText()).isEqualTo("FIRST_SERVICE");
+        assertThat(company.post("/api/service-orders/" + initial.path("id").asText() + "/cancel", 200, null)
+                .path("currentStatus").asText()).isEqualTo("CANCELLED");
         var branchId = company.post("/api/branches", 201, Map.of("name", "Oddział " + suffix)).path("id").asText();
         var technicianEmail = "tech-" + suffix + "@example.com";
         var technicianId = company.post("/api/technicians", 201, Map.of("email", technicianEmail,
@@ -197,6 +202,7 @@ class ServiceOrderFlowTest extends HttpFlowFixture {
         assertThat(technician.get("/api/users/me").path("passwordChangeRequired").asBoolean()).isFalse();
 
         var order = owner.post("/api/service-orders", 201, orderRequest);
+        assertThat(order.path("orderType").asText()).isEqualTo(orderType);
         var orderId = order.path("id").asText();
         var orderPath = "/api/service-orders/" + orderId;
         assertThat(order.path("currentStatus").asText()).isEqualTo("NEW");

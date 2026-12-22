@@ -94,7 +94,7 @@ W odpowiedzi `GET /api/service-orders` dla firmy serwisowej `qrUnconfirmed` ma w
 
 ## Wymiana kodu przez serwisanta
 
-`POST /api/qr-codes/{publicId}/replace` przyjmuje aktualny identyfikator kodu aktywnego urządzenia i wymaga tokenu CSRF. Może go wywołać serwisant z aktualnym przydziałem osobistym lub oddziałowym do otwartego zlecenia tego urządzenia, także przed utworzeniem wizyty. Otwarta prośba właściciela jest opcjonalna. Po utracie przydziału lub zamknięciu zlecenia serwisant traci uprawnienie do wymiany wynikające z tego zlecenia.
+`POST /api/qr-codes/{publicId}/replace` przyjmuje aktualny identyfikator kodu aktywnego urządzenia i wymaga tokenu CSRF. Może go wywołać serwisant z aktualnym przydziałem osobistym lub oddziałowym do otwartego zlecenia tego urządzenia, także przed utworzeniem wizyty. Otwarta prośba właściciela jest opcjonalna. Po utracie przydziału, wykonaniu zlecenia (`COMPLETED`) lub jego zamknięciu serwisant traci uprawnienie do wymiany wynikające z tego zlecenia. Wymiana i potwierdzanie blokują zlecenia i rekord serwisanta przed ponownym sprawdzeniem uprawnień, również przy równoczesnej zmianie oddziału lub dezaktywacji serwisanta.
 
 `200` zwraca nowy `publicId` i `qrCode`. Backend w jednej transakcji zapisuje nowy kod, unieważnia stary i zamyka otwartą prośbę. W zamkniętej prośbie `replacementPublicId` wskazuje nowy kod. Nowy kod wymaga odrębnego potwierdzenia naklejenia przez `POST /api/qr-codes/{publicId}/confirm`. Powtórne żądanie z identyfikatorem wymienionego kodu zwraca `404`.
 

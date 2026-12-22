@@ -18,8 +18,10 @@ raportu oraz zamknięcie z odczytem historii. Przypadek przeglądu wymaga drugie
 tworzenie pierwszego zlecenia, generowanie i ponowne użycie kodu, dostęp po
 skanie, potwierdzenie naklejenia, panel z finalnym raportem, zgłoszenie
 wymiany, wymianę przez przydzielonego serwisanta przed utworzeniem wizyty,
-zgodność historii QR dla firmy i serwisanta, unieważnienie starego kodu
-i potwierdzenie nowego po uzgodnieniu wizyty.
+zgodność historii QR dla firmy i serwisanta (również podczas wymiany),
+unieważnienie starego kodu, potwierdzenie nowego po uzgodnieniu wizyty i brak
+uprawnienia do wymiany po wykonaniu zlecenia. Testy API sprawdzają także
+równoczesną wymianę i utratę uprawnień podczas aktualizacji serwisanta.
 
 Domyślnie testy korzystają z H2. Żeby uruchomić scenariusze A–Z na PostgreSQL 17,
 wskaż pustą, odseparowaną bazę testową i uruchom polecenie poniżej. Aplikacja

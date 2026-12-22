@@ -51,7 +51,8 @@ public interface ServiceOrderRepository extends JpaRepository<ServiceOrder, UUID
                         or (o.currentStatus = 'IN_PROGRESS' and visitMember.visit.status = 'IN_PROGRESS')
                     ))
             """;
-    String QR_REPLACEMENT_ACCESS = TECHNICIAN_ACCESS + " and o.serviceObject.active = true";
+    String QR_REPLACEMENT_ACCESS = TECHNICIAN_ACCESS
+            + " and o.serviceObject.active = true and o.currentStatus <> 'COMPLETED'";
 
     @Query("select t from Technician t, ServiceOrder o where o.id = :orderId and "
             + ELIGIBLE_TECHNICIAN + " order by t.displayName, t.id")

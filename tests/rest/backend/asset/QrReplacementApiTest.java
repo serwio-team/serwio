@@ -1,8 +1,13 @@
 package serwio.rest.asset;
 
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.mock.web.MockHttpSession;
 import org.springframework.test.web.servlet.ResultActions;
@@ -198,6 +203,50 @@ class QrReplacementApiTest extends OrderApiFixture {
                 .containsExactlyInAnyOrder(200, 404);
         assertThat(jdbc.queryForObject("select count(*) from service_object_qr_code where service_object_id = ?",
                 Integer.class, serviceObject.getId())).isEqualTo(2);
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void replacementRechecksAccessAfterConcurrentTechnicianUpdate(boolean deactivate) throws Exception {
+        var publicId = createCode(serviceObject);
+        request(serviceObject.getId(), login(owner), "{}").andExpect(status().isCreated());
+        var company = login(companyA);
+        var performer = login(technicianLogin);
+        put(company, body(0, List.of(a1.getId()), List.of(), t1.getId())).andExpect(status().isOk());
+
+        try (var executor = Executors.newSingleThreadExecutor()) {
+            var replacement = new TransactionTemplate(transactionManager).execute(transaction -> {
+                technicians.findForUpdateById(t1.getId()).orElseThrow();
+                var pending = executor.submit(() -> replace(publicId, performer).andReturn().getResponse().getStatus());
+                try {
+                    // H2 pokazuje sesję oczekującą na blokadę tej transakcji.
+                    var deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+                    var waiting = false;
+                    while (!pending.isDone() && System.nanoTime() < deadline) {
+                        if (jdbc.queryForObject("select count(*) from information_schema.sessions where blocker_id = session_id()",
+                                Integer.class) > 0) {
+                            waiting = true;
+                            break;
+                        }
+                        Thread.sleep(10);
+                    }
+                    assertThat(waiting).isTrue();
+                    var branchId = deactivate ? a1.getId() : a2.getId();
+                    mvc.perform(putRequest("/api/technicians/" + t1.getId(), Map.of("branchId", branchId,
+                                    "displayName", t1.getDisplayName(), "active", !deactivate))
+                            .session(company).with(csrf())).andExpect(status().isOk());
+                    return pending;
+                } catch (Exception exception) {
+                    throw new AssertionError(exception);
+                }
+            });
+            assertThat(replacement.get(10, TimeUnit.SECONDS)).isEqualTo(404);
+        }
+
+        assertThat(objects.findById(serviceObject.getId()).orElseThrow().getPublicId()).isEqualTo(publicId);
+        assertThat(codeHistory.findByPublicId(publicId).orElseThrow().getStatus())
+                .isEqualTo(ServiceObjectQrCode.Status.ACTIVE);
+        assertThat(requests.findByServiceObjectIdAndClosedAtIsNull(serviceObject.getId())).isPresent();
     }
 
     @Test

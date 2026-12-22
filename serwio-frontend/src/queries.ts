@@ -388,13 +388,15 @@ export function useReplaceOrderQr(userId: string, orderId: string) {
 function useTechnicianVisitMutation<T>(userId: string, orderId: string, mutationFn: (input: T) => Promise<ServiceVisitResponse>) {
   const queryClient = useQueryClient();
   const queryKey = queryKeys.serviceVisits(userId, orderId);
+  const mutationKey = ['technician-visit', userId, orderId] as const;
   const refresh = () => Promise.all([
     queryClient.invalidateQueries({ queryKey }),
     queryClient.invalidateQueries({ queryKey: queryKeys.technicianOrder(userId, orderId) }),
     queryClient.invalidateQueries({ queryKey: queryKeys.technicianOrderList(userId) }),
   ]);
 
-  return useMutation({
+  const mutation = useMutation({
+    mutationKey,
     mutationFn,
     onSuccess: async (visit) => {
       await queryClient.cancelQueries({ queryKey });
@@ -415,6 +417,12 @@ function useTechnicianVisitMutation<T>(userId: string, orderId: string, mutation
       return refresh();
     },
   });
+
+  // Drugie kliknięcie może wystąpić, zanim React wyłączy przycisk.
+  const mutate: typeof mutation.mutate = (input, options) => {
+    if (!queryClient.isMutating({ mutationKey })) mutation.mutate(input, options);
+  };
+  return { ...mutation, mutate };
 }
 
 export function useCreateServiceVisit(userId: string, orderId: string) {

@@ -18,7 +18,7 @@ const formatDay = (value: string) =>
 
 function replacementError(error: unknown): string {
   if (error instanceof ApiError && error.code === 'QR_REPLACEMENT_ALREADY_REQUESTED') {
-    return 'Prośba o wymianę kodu jest już otwarta. Wyświetlono aktualny stan.';
+    return 'Prośba o wymianę kodu jest już otwarta.';
   }
   if (error instanceof ApiError && error.code === 'QR_CODE_NOT_GENERATED') {
     return 'To urządzenie nie ma jeszcze kodu QR do wymiany.';
@@ -141,7 +141,7 @@ function QrReplacementModal({ object, onClose }: { object: ServiceObjectResponse
   }
 
   return (
-    <Modal title="Poproś o wymianę kodu QR" description={object.name} onClose={onClose}>
+    <Modal title="Poproś o wymianę kodu QR" description={object.name} onClose={() => !request.isPending && onClose()}>
       <form onSubmit={submit} noValidate>
         <div className="modal-body">
           {formError && <div className="inline-alert inline-alert-error" role="alert">{formError}</div>}
@@ -160,7 +160,7 @@ function QrReplacementModal({ object, onClose }: { object: ServiceObjectResponse
             }}
             errors={fieldErrors.description}
             maxLength={MAX_DESCRIPTION_LENGTH}
-            placeholder="Co się stało z naklejką?"
+            placeholder="Co się stało z etykietą?"
             autoFocus
           />
         </div>

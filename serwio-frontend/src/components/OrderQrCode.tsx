@@ -96,7 +96,7 @@ function QrState({ code, replacement, timeZone }: { code: QrCodeStatusResponse |
               {confirmedBy && <span className="details-sub">{confirmedBy}</span>}
             </>
           ) : (
-            <span className="badge badge-warning">{replacement ? 'Nowy kod nie potwierdzony' : 'Nie potwierdzony'}</span>
+            <span className="badge badge-warning">{replacement ? 'Nowy kod niepotwierdzony' : 'Niepotwierdzony'}</span>
           )}
         </dd>
       </div>

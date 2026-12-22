@@ -79,6 +79,7 @@ export interface ServiceObjectListItemResponse {
 export interface QrReplacementResponse {
   publicId: string;
   qrCode: QrCodeStatusResponse;
+  closedRequest: QrReplacementRequestResponse | null;
 }
 
 export interface ServiceObjectRequest {

@@ -6,7 +6,7 @@ import { EmptyState, ErrorState } from '../components/DataState';
 import { ServiceObjectFormModal, serviceObjectTypeLabel } from '../components/ServiceObjectForm';
 import { ServiceObjectQrCard } from '../components/ServiceObjectQr';
 import { ServiceOrderCreateModal } from '../components/ServiceOrderForm';
-import { useLocation, useServiceObject } from '../queries';
+import { isTemporaryApiError, useLocation, useServiceObject } from '../queries';
 import type { ServiceObjectResponse } from '../types';
 
 export function ServiceObjectDetailsPage() {
@@ -23,7 +23,7 @@ export function ServiceObjectDetailsPage() {
     </Link>
   );
 
-  if (object.isError) {
+  if (object.isError && (!data || !isTemporaryApiError(object.error))) {
     const notFound = object.error instanceof ApiError && object.error.status === 404;
     return (
       <>
@@ -42,6 +42,9 @@ export function ServiceObjectDetailsPage() {
   return (
     <>
       {backLink}
+      {object.isRefetchError && (
+        <ErrorState message="Nie udało się odświeżyć urządzenia. Wyświetlamy ostatnie dostępne dane." onRetry={() => void object.refetch()} />
+      )}
       <header className="page-header">
         <div>
           {data ? (

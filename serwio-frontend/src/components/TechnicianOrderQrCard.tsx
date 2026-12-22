@@ -1,7 +1,7 @@
 import { AlertTriangle, RefreshCw } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { ApiError } from '../api';
-import { useReplaceOrderQr } from '../queries';
+import { isTemporaryApiError, useReplaceOrderQr } from '../queries';
 import type { TechnicianServiceOrderResponse } from '../types';
 import { formatMoment } from '../visitTime';
 import { ConfirmDialog } from './Modal';
@@ -31,9 +31,13 @@ export function TechnicianOrderQrCard({ order, userId, actions }: {
       return;
     }
     replacement.mutate(confirmingId, {
-      onSuccess: () => toast.success('Kod QR został wymieniony. Poprzednia etykieta jest już nieważna.'),
+      onSuccess: () => toast.success('Wymieniono kod QR.'),
       onError: (error) => {
         if (error instanceof ApiError && error.status === 401) return;
+        if (isTemporaryApiError(error)) {
+          toast.error('Nie udało się potwierdzić wyniku wymiany. Sprawdź stan kodu przed ponowną próbą.');
+          return;
+        }
         toast.error('Nie udało się wymienić kodu QR. Sprawdź aktualny kod i dostępność wymiany.');
       },
       onSettled: () => setConfirmingId(undefined),

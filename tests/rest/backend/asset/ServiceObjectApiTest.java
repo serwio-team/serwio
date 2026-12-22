@@ -20,7 +20,8 @@ class ServiceObjectApiTest extends OrderApiFixture {
         var body = objectData(locationId, "  Pompa testowa  ");
         var result = mvc.perform(post("/api/service-objects").session(session).with(csrf()).contentType("application/json")
                 .content(mapper.writeValueAsString(body))).andExpect(status().isCreated())
-                .andExpect(jsonPath("$.name").value("Pompa testowa")).andReturn();
+                .andExpect(jsonPath("$.name").value("Pompa testowa"))
+                .andExpect(jsonPath("$.firstOrderRequired").value(true)).andReturn();
         var id = mapper.readTree(result.getResponse().getContentAsString()).path("id").asText();
         var path = "/api/service-objects/" + id;
         mvc.perform(get("/api/service-objects").session(session)).andExpect(status().isOk())
@@ -31,7 +32,8 @@ class ServiceObjectApiTest extends OrderApiFixture {
                 .andExpect(status().isOk()).andExpect(jsonPath("$").isEmpty());
 
         mvc.perform(putRequest(path, objectData(locationId, "Pompa po zmianie")).session(session).with(csrf()))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.attributes.power").value(12));
+                .andExpect(status().isOk()).andExpect(jsonPath("$.attributes.power").value(12))
+                .andExpect(jsonPath("$.firstOrderRequired").value(true));
         mvc.perform(get(path).session(session)).andExpect(status().isOk())
                 .andExpect(jsonPath("$.name").value("Pompa po zmianie"));
         mvc.perform(delete(path).session(session).with(csrf())).andExpect(status().isNoContent());
@@ -56,7 +58,8 @@ class ServiceObjectApiTest extends OrderApiFixture {
         mvc.perform(putRequest(path, objectData(foreignObject.getLocation().getId(), "Obca pompa"))
                 .session(session).with(csrf())).andExpect(status().isNotFound());
         mvc.perform(get(path).session(session)).andExpect(status().isOk())
-                .andExpect(jsonPath("$.locationId").value(serviceObject.getLocation().getId().toString()));
+                .andExpect(jsonPath("$.locationId").value(serviceObject.getLocation().getId().toString()))
+                .andExpect(jsonPath("$.firstOrderRequired").value(false));
         mvc.perform(delete("/api/service-objects/" + foreignObject.getId()).session(session).with(csrf()))
                 .andExpect(status().isNotFound());
     }

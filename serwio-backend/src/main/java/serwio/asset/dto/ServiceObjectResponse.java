@@ -19,6 +19,7 @@ public record ServiceObjectResponse(
         OffsetDateTime qrGeneratedAt,
         boolean active,
         OffsetDateTime createdAt,
+        boolean firstOrderRequired,
         boolean qrWillBeGenerated,
         QrCodeStatusResponse qrCode,
         boolean qrReplacementRequested,

@@ -27,10 +27,13 @@ class QrLifecycleFlowTest extends HttpFlowFixture {
         var panelPath = objectPath + "/panel";
         assertThat(owner.get(objectPath).path("qrWillBeGenerated").asBoolean()).isTrue();
 
-        var first = owner.post("/api/service-orders", 201, orderRequest(objectId, "REPAIR"));
+        assertThat(owner.get(objectPath).path("firstOrderRequired").asBoolean()).isTrue();
+        var first = owner.post("/api/service-orders", 201, orderRequest(objectId, "FIRST_SERVICE"));
         var firstId = first.path("id").asText();
         var firstPath = "/api/service-orders/" + firstId;
         assertThat(first.path("firstOrder").asBoolean()).isTrue();
+        assertThat(first.path("orderType").asText()).isEqualTo("FIRST_SERVICE");
+        assertThat(owner.get(objectPath).path("firstOrderRequired").asBoolean()).isFalse();
         assertThat(first.path("qrCode").path("generated").asBoolean()).isTrue();
         var originalCode = owner.get(objectPath).path("publicId").asText();
         var originalPath = "/api/qr-codes/" + originalCode;
@@ -41,6 +44,13 @@ class QrLifecycleFlowTest extends HttpFlowFixture {
         technician.request("GET", originalPath, 404, null, null);
 
         var firstVisit = scheduleVisit(users, firstPath, start);
+        assertThat(technician.get(firstPath).path("orderType").asText()).isEqualTo("FIRST_SERVICE");
+        for (var reader : List.of(owner, company, technician)) {
+            assertThat(reader.get("/api/service-orders")).anySatisfy(item -> {
+                assertThat(item.path("id").asText()).isEqualTo(firstId);
+                assertThat(item.path("orderType").asText()).isEqualTo("FIRST_SERVICE");
+            });
+        }
         var scanned = technician.get(originalPath);
         assertThat(scanned.path("serviceObjectId").asText()).isEqualTo(objectId);
         assertThat(scanned.path("canConfirmApplication").asBoolean()).isTrue();
@@ -58,6 +68,7 @@ class QrLifecycleFlowTest extends HttpFlowFixture {
         var secondId = second.path("id").asText();
         var secondPath = "/api/service-orders/" + secondId;
         assertThat(second.path("firstOrder").asBoolean()).isFalse();
+        assertThat(second.path("orderType").asText()).isEqualTo("INSPECTION");
         assertThat(company.get(secondPath).path("qrLabel").path("path").asText()).isEqualTo("/o/" + originalCode);
         scheduleVisit(users, secondPath, start.plusHours(3));
         var details = technician.get(secondPath);
@@ -89,6 +100,7 @@ class QrLifecycleFlowTest extends HttpFlowFixture {
         var panel = technician.get(panelPath);
         assertThat(panel.path("currentOrder").path("id").asText()).isEqualTo(secondId);
         assertThat(panel.path("orderHistory").path(0).path("id").asText()).isEqualTo(firstId);
+        assertThat(panel.path("orderHistory").path(0).path("orderType").asText()).isEqualTo("FIRST_SERVICE");
         assertThat(panel.path("finalReports").path(0).path("serviceOrderId").asText()).isEqualTo(firstId);
     }
 

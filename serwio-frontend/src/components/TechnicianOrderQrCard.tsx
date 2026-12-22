@@ -18,6 +18,10 @@ export function TechnicianOrderQrCard({ order, userId, actions }: {
   const toast = useToast();
   const publicId = /^\/o\/([^/]+)$/.exec(order.qrLabel?.path ?? '')?.[1];
   const request = order.qrReplacementRequest;
+  const open = Boolean(request) || order.qrReplacementRequested;
+  const latest = order.latestQrReplacementRequest;
+  const fulfilledAt = latest?.replacementPublicId === publicId ? latest?.closedAt : null;
+  const replaced = !open && publicId && (order.replacementQrUnconfirmed || fulfilledAt || replacement.data?.publicId === publicId);
 
   function replaceCode() {
     if (!confirmingId || replacement.isPending) return;
@@ -27,7 +31,7 @@ export function TechnicianOrderQrCard({ order, userId, actions }: {
       return;
     }
     replacement.mutate(confirmingId, {
-      onSuccess: () => toast.success('Wygenerowano nowy kod QR. Możesz go teraz wydrukować.'),
+      onSuccess: () => toast.success('Kod QR został wymieniony. Poprzednia etykieta jest już nieważna.'),
       onError: (error) => {
         if (error instanceof ApiError && error.status === 401) return;
         toast.error('Nie udało się wymienić kodu QR. Sprawdź aktualny kod i dostępność wymiany.');
@@ -36,27 +40,45 @@ export function TechnicianOrderQrCard({ order, userId, actions }: {
     });
   }
 
-  return (
+  const notice = (
     <>
-      {(request || order.qrReplacementRequested) && (
+      {open && (
         <div className="inline-alert inline-alert-warning qr-request" role="status">
           <AlertTriangle size={14} aria-hidden />
           <div>
-            <strong>Właściciel prosi o wymianę kodu QR.</strong>
+            <strong>Prośba właściciela o wymianę kodu QR <span className="badge badge-warning">Otwarta</span></strong>
             {request && <span className="details-sub">Zgłoszono {formatMoment(request.requestedAt, order.timezone)}</span>}
-            {request?.description && <p className="qr-request-text">{request.description}</p>}
+            {request && <p className="qr-request-text">{request.description
+              ? <><strong>Opis zgłoszenia</strong><br />{request.description}</>
+              : 'Właściciel nie podał opisu.'}</p>}
           </div>
         </div>
       )}
+      {replaced && (
+        <div className="proposal-box qr-request" role="status">
+          <strong>Kod QR został wymieniony. Poprzednia etykieta jest już nieważna.</strong>
+          {fulfilledAt ? (
+            <span>Prośba właściciela <span className="badge badge-success">Zrealizowana</span> {formatMoment(fulfilledAt, order.timezone)}</span>
+          ) : !replacement.isPending && <span>Brak otwartej prośby o wymianę.</span>}
+          <span>Możesz teraz wydrukować nową etykietę{order.replacementQrUnconfirmed && ' i nakleić ją na urządzenie'}.</span>
+        </div>
+      )}
+    </>
+  );
+
+  return (
+    <>
       <OrderQrCard
-        order={{ ...order, qrReplacementRequest: null, qrReplacementRequested: false }}
+        order={order}
+        notice={notice}
+        printLabel={replaced ? 'Drukuj nową etykietę' : undefined}
         role="TECHNICIAN"
         actions={
           <>
             {actions}
             {order.canReplaceQr && publicId && (
               <button type="button" className="btn btn-secondary btn-sm" onClick={() => setConfirmingId(publicId)}>
-                <RefreshCw size={14} aria-hidden /> Wygeneruj nowy kod
+                <RefreshCw size={14} aria-hidden /> Wymień kod QR
               </button>
             )}
           </>
@@ -64,10 +86,14 @@ export function TechnicianOrderQrCard({ order, userId, actions }: {
       />
       {confirmingId && (
         <ConfirmDialog
-          title="Wygenerować nowy kod QR?"
-          message="Po wygenerowaniu nowego kodu stary kod przestanie działać. Wydrukuj nową etykietę i zastąp nią dotychczasową."
-          confirmLabel="Wygeneruj nowy kod"
-          pendingLabel="Generowanie…"
+          title="Wymienić kod QR?"
+          message={<>
+            <strong>Po potwierdzeniu wymiany poprzednia etykieta z kodem QR przestanie działać.</strong>
+            {' '}Wydrukuj nową etykietę i zastąp nią dotychczasową.
+            {open && ' Prośba właściciela zostanie oznaczona jako zrealizowana.'}
+          </>}
+          confirmLabel="Wymień kod QR"
+          pendingLabel="Wymiana…"
           pending={replacement.isPending}
           onConfirm={replaceCode}
           onCancel={() => setConfirmingId(undefined)}

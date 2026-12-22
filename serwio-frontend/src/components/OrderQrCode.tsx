@@ -15,10 +15,12 @@ const formatDay = (value: string, timeZone: string) =>
 interface OrderQrCardProps {
   order: OrderQrState & { serviceObjectId: string; timezone: string };
   role: string;
+  notice?: ReactNode;
+  printLabel?: string;
   actions?: ReactNode;
 }
 
-export function OrderQrCard({ order, role, actions }: OrderQrCardProps) {
+export function OrderQrCard({ order, role, notice, printLabel = 'Drukuj kod QR', actions }: OrderQrCardProps) {
   const [printing, setPrinting] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   const company = role === 'SERVICE_COMPANY';
@@ -34,7 +36,8 @@ export function OrderQrCard({ order, role, actions }: OrderQrCardProps) {
 
       <QrState code={order.qrCode} replacement={order.replacementQrUnconfirmed} timeZone={order.timezone} />
 
-      {(request || order.qrReplacementRequested) && (
+      {notice}
+      {company && (request || order.qrReplacementRequested) && (
         <div className="inline-alert inline-alert-warning qr-request" role="status">
           <AlertTriangle size={14} aria-hidden />
           <div>
@@ -50,7 +53,7 @@ export function OrderQrCard({ order, role, actions }: OrderQrCardProps) {
         <div className="visit-actions">
           {label && (
             <button type="button" className="btn btn-secondary btn-sm" onClick={() => setPrinting(true)}>
-              <Printer size={14} aria-hidden /> Drukuj kod QR
+              <Printer size={14} aria-hidden /> {printLabel}
             </button>
           )}
           {actions}

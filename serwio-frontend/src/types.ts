@@ -338,6 +338,7 @@ export interface TechnicianServiceOrderResponse extends ServiceOrderListItemResp
   description: string;
   coordinator: { id: string; displayName: string } | null;
   canReplaceQr: boolean;
+  latestQrReplacementRequest: QrReplacementRequestResponse | null;
 }
 
 export interface OrderAssignmentRequest {

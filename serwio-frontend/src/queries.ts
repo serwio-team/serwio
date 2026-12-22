@@ -323,6 +323,8 @@ export function useServiceOrder(id: string | undefined, technicianUserId?: strin
     queryKey: technicianUserId ? queryKeys.technicianOrder(technicianUserId, id ?? '') : queryKeys.serviceOrder(id ?? ''),
     queryFn: () => technicianUserId ? api.getTechnicianServiceOrder(id!) : api.getServiceOrder(id!),
     enabled: Boolean(id),
+    refetchInterval: ({ state }) => technicianUserId && state.data && 'canReplaceQr' in state.data && state.data.canReplaceQr
+      ? 15_000 : false,
   });
 }
 

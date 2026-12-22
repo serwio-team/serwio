@@ -100,7 +100,9 @@ W odpowiedzi `GET /api/service-orders` dla firmy serwisowej `qrUnconfirmed` ma w
 
 ## Historia i stan wymiany
 
-`GET /api/service-objects/{id}/qr-history` udostępnia historię firmie serwisowej powiązanej ze zleceniem urządzenia. `codes` zawiera kody od najnowszego wraz z ich stanem, powiązaniem z poprzednim kodem oraz datami i identyfikatorami osób, które wygenerowały, potwierdziły i unieważniły kod. `requests` zawiera prośby od najnowszej wraz z opisem, autorem, datą zamknięcia i identyfikatorem kodu użytego przy wymianie.
+`GET /api/service-objects/{id}/qr-history` udostępnia tę samą historię firmie serwisowej powiązanej ze zleceniem urządzenia oraz serwisantowi, który ma aktualny lub historyczny dostęp do co najmniej jednego zlecenia urządzenia. Reguła dostępu serwisanta jest taka sama jak w odczycie skanu QR. Niedostępne urządzenie daje `404`, a niedozwolona rola `403`.
+
+`codes` zawiera kody od najnowszego wraz z ich stanem, powiązaniem z poprzednim kodem oraz datami i identyfikatorami osób, które wygenerowały, potwierdziły i unieważniły kod. Wymianę rozpoznaje się po `previousPublicId`, a potwierdzenie naklejenia po `confirmedAt`. `requests` zawiera prośby od najnowszej wraz z opisem, autorem, datą otwarcia, datą zamknięcia i identyfikatorem kodu użytego przy wymianie. Autorem zamknięcia jest osoba, która wygenerowała wskazany przez `replacementPublicId` kod. Nieznany autor ma wartość `null`. Starszy aktywny kod bez osobnego wpisu historii jest widoczny z zachowanym identyfikatorem i datą wygenerowania. Odczyt historii nie tworzy ani nie zmienia wpisów.
 
 Szczegóły urządzenia, szczegóły zlecenia oraz lista zleceń zwracają obie flagi.
 

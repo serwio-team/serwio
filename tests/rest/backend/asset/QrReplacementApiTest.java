@@ -215,30 +215,107 @@ class QrReplacementApiTest extends OrderApiFixture {
     }
 
     @Test
-    void onlyTheServicingCompanyCanReadTheCodeAndRequestHistory() throws Exception {
+    void servicingCompanyAndAssignedTechnicianReadTheSameCodeAndRequestHistory() throws Exception {
         var oldId = createCode(serviceObject);
         var ownerSession = login(owner);
         var company = login(companyA);
         var performer = login(technicianLogin);
         var path = "/api/service-objects/" + serviceObject.getId() + "/qr-history";
         request(serviceObject.getId(), ownerSession, "{}").andExpect(status().isCreated());
+        mvc.perform(get(path).session(performer)).andExpect(status().isNotFound());
+        mvc.perform(get(path).session(company)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.requests[0].requestedByUserId").value(owner.getId().toString()))
+                .andExpect(jsonPath("$.requests[0].closedAt").doesNotExist());
         confirmVisit(company, List.of(t1.getId()), t1, nextTuesday(9));
+        mvc.perform(post(codePath(oldId) + "/confirm").session(performer).with(csrf()))
+                .andExpect(status().isOk());
         replace(oldId, performer).andExpect(status().isOk());
         var newId = objects.findById(serviceObject.getId()).orElseThrow().getPublicId();
+        mvc.perform(post(codePath(newId) + "/confirm").session(performer).with(csrf()))
+                .andExpect(status().isOk());
 
         mvc.perform(get(path)).andExpect(status().isUnauthorized());
         mvc.perform(get(path).session(ownerSession)).andExpect(status().isForbidden());
-        mvc.perform(get(path).session(performer)).andExpect(status().isForbidden());
         mvc.perform(get(path).session(login(companyB))).andExpect(status().isNotFound());
-        mvc.perform(get(path).session(company)).andExpect(status().isOk())
+        var companyHistory = mvc.perform(get(path).session(company)).andExpect(status().isOk())
                 .andExpect(jsonPath("$.codes[*].publicId", contains(newId.toString(), oldId.toString())))
                 .andExpect(jsonPath("$.codes[0].status").value("ACTIVE"))
                 .andExpect(jsonPath("$.codes[0].previousPublicId").value(oldId.toString()))
+                .andExpect(jsonPath("$.codes[0].generatedAt").isString())
                 .andExpect(jsonPath("$.codes[0].generatedByUserId").value(technicianLogin.getId().toString()))
+                .andExpect(jsonPath("$.codes[0].confirmedAt").isString())
+                .andExpect(jsonPath("$.codes[0].confirmedByUserId").value(technicianLogin.getId().toString()))
                 .andExpect(jsonPath("$.codes[1].status").value("REVOKED"))
+                .andExpect(jsonPath("$.codes[1].generatedAt").isString())
+                .andExpect(jsonPath("$.codes[1].generatedByUserId").value(owner.getId().toString()))
+                .andExpect(jsonPath("$.codes[1].confirmedAt").isString())
+                .andExpect(jsonPath("$.codes[1].confirmedByUserId").value(technicianLogin.getId().toString()))
                 .andExpect(jsonPath("$.codes[1].revokedAt").isString())
+                .andExpect(jsonPath("$.codes[1].revokedByUserId").value(technicianLogin.getId().toString()))
+                .andExpect(jsonPath("$.requests[0].requestedAt").isString())
+                .andExpect(jsonPath("$.requests[0].requestedByUserId").value(owner.getId().toString()))
                 .andExpect(jsonPath("$.requests[0].closedAt").isString())
-                .andExpect(jsonPath("$.requests[0].replacementPublicId").value(newId.toString()));
+                .andExpect(jsonPath("$.requests[0].replacementPublicId").value(newId.toString()))
+                .andReturn().getResponse().getContentAsString();
+        var technicianHistory = mvc.perform(get(path).session(performer)).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        assertThat(mapper.readTree(technicianHistory)).isEqualTo(mapper.readTree(companyHistory));
+    }
+
+    @Test
+    void historyUsesPersonalBranchAndHistoricalOrderAccess() throws Exception {
+        var company = login(companyA);
+        var assigned = login(technicianLogin);
+        var colleague = technician(account("TECHNICIAN", "ACTIVE"), a1, "Inny serwisant oddziału", true);
+        var colleagueSession = login(colleague.getUser());
+        var path = "/api/service-objects/" + serviceObject.getId() + "/qr-history";
+        var unknown = "/api/service-objects/" + UUID.randomUUID() + "/qr-history";
+
+        mvc.perform(get(unknown).session(company)).andExpect(status().isNotFound());
+        mvc.perform(get(unknown).session(assigned)).andExpect(status().isNotFound());
+        mvc.perform(get(path).session(assigned)).andExpect(status().isNotFound());
+        mvc.perform(get(path).session(company)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.codes").isEmpty()).andExpect(jsonPath("$.requests").isEmpty());
+
+        put(company, body(0, List.of(), List.of(t1.getId()), t1.getId())).andExpect(status().isOk());
+        mvc.perform(get(path).session(assigned)).andExpect(status().isOk());
+        mvc.perform(get(path).session(colleagueSession)).andExpect(status().isNotFound());
+
+        put(company, body(1, List.of(a1.getId()), List.of(), t1.getId())).andExpect(status().isOk());
+        mvc.perform(get(path).session(colleagueSession)).andExpect(status().isOk());
+        mvc.perform(get(path).session(login(tInactive.getUser()))).andExpect(status().isNotFound());
+        mvc.perform(get(path).session(login(t2.getUser()))).andExpect(status().isNotFound());
+        mvc.perform(get(path).session(login(tb1.getUser()))).andExpect(status().isNotFound());
+
+        orderAction(orderId, "cancel", company).andExpect(status().isOk());
+        moveTechnician(company, colleague, a2);
+        mvc.perform(get(path).session(colleagueSession)).andExpect(status().isOk());
+        mvc.perform(get(path).session(assigned)).andExpect(status().isOk());
+        var newMember = technician(account("TECHNICIAN", "ACTIVE"), a1, "Nowy serwisant oddziału", true);
+        mvc.perform(get(path).session(login(newMember.getUser()))).andExpect(status().isNotFound());
+    }
+
+    @Test
+    void showsTheLegacyCodeWithoutInventingAnAuthorOrWritingHistory() throws Exception {
+        var publicId = UUID.randomUUID();
+        jdbc.update("update service_object set public_id = ?, qr_generated_at = ? where id = ?",
+                publicId, now().minusDays(1), serviceObject.getId());
+        var company = login(companyA);
+        put(company, body(0, List.of(), List.of(t1.getId()), t1.getId())).andExpect(status().isOk());
+        var path = "/api/service-objects/" + serviceObject.getId() + "/qr-history";
+        for (var reader : List.of(company, login(technicianLogin))) {
+            mvc.perform(get(path).session(reader)).andExpect(status().isOk())
+                    .andExpect(jsonPath("$.codes.length()").value(1))
+                    .andExpect(jsonPath("$.codes[0].publicId").value(publicId.toString()))
+                    .andExpect(jsonPath("$.codes[0].status").value("ACTIVE"))
+                    .andExpect(jsonPath("$.codes[0].generatedAt").isString())
+                    .andExpect(jsonPath("$.codes[0].generatedByUserId").doesNotExist());
+        }
+        assertThat(codeHistory.findByPublicId(publicId)).isEmpty();
+        var unrelated = objectWithoutOrder();
+        createCode(unrelated);
+        mvc.perform(get("/api/service-objects/" + unrelated.getId() + "/qr-history").session(company))
+                .andExpect(status().isNotFound());
     }
 
     private ServiceObject objectWithoutOrder() {

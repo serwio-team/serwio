@@ -7,12 +7,52 @@ import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.Executors;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.jdbc.core.JdbcTemplate;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.when;
 
 class QrLifecycleFlowTest extends HttpFlowFixture {
+    @Autowired JdbcTemplate jdbc;
+
+    @Test
+    void simultaneousFirstOrdersCreateOneOrderAndOneActiveCode() throws Exception {
+        var owner = api();
+        owner.login("owner@example.com", COMPANY_PASSWORD);
+        var secondOwner = api();
+        secondOwner.login("owner@example.com", COMPANY_PASSWORD);
+        var start = LocalDate.now(WARSAW).plusDays(5).atTime(9, 0).atZone(WARSAW).toOffsetDateTime();
+        var objectId = createDevice(owner, start);
+        var request = orderRequest(objectId, "FIRST_SERVICE");
+
+        try (var executor = Executors.newFixedThreadPool(2)) {
+            var first = executor.submit(() -> owner.postResponse("/api/service-orders", request));
+            var second = executor.submit(() -> secondOwner.postResponse("/api/service-orders", request));
+            var results = List.of(first.get(), second.get());
+            assertThat(results.stream().map(ApiResponse::status).toList()).containsExactlyInAnyOrder(201, 409);
+            var conflict = results.stream().filter(result -> result.status() == 409).findFirst().orElseThrow();
+            assertThat(conflict.body().path("code").asText()).isEqualTo("ORDER_TYPE_NOT_AVAILABLE");
+        }
+
+        var id = UUID.fromString(objectId);
+        assertThat(jdbc.queryForObject("select count(*) from service_order where service_object_id = ?",
+                Integer.class, id)).isEqualTo(1);
+        assertThat(jdbc.queryForObject("select count(*) from service_object_qr_code where service_object_id = ? and status = 'ACTIVE'",
+                Integer.class, id)).isEqualTo(1);
+        assertThat(jdbc.queryForObject("""
+                select count(*) from order_status_history h join service_order o on h.service_order_id = o.id
+                where o.service_object_id = ? and h.status = 'NEW'
+                """, Integer.class, id)).isEqualTo(1);
+        var objectPath = "/api/service-objects/" + objectId;
+        var publicId = owner.get(objectPath).path("publicId").asText();
+        var next = owner.post("/api/service-orders", 201, orderRequest(objectId, "REPAIR"));
+        assertThat(next.path("firstOrder").asBoolean()).isFalse();
+        assertThat(owner.get(objectPath).path("publicId").asText()).isEqualTo(publicId);
+    }
+
     @Test
     void generatesScansAndReplacesTheCodeAcrossTwoOrders() throws Exception {
         when(visitClock.getZone()).thenReturn(ZoneOffset.UTC);

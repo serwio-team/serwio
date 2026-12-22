@@ -2,7 +2,7 @@
 
 ## Generowanie
 
-`POST /api/service-orders` generuje kod, gdy obiekt nie ma aktywnego kodu. Kod, obiekt i zlecenie są zapisywane w jednej transakcji. Kolejne zlecenia korzystają z tego samego kodu. Jeśli starszy obiekt ma już identyfikator i datę wygenerowania, backend dopisuje brakujący wpis historii przy tworzeniu kolejnego zlecenia i zachowuje identyfikator.
+`POST /api/service-orders` generuje kod, gdy obiekt nie ma aktywnego kodu. Kod, obiekt i zlecenie są zapisywane w jednej transakcji. Kolejne zlecenia korzystają z tego samego kodu. Jeśli starszy obiekt ma już identyfikator i datę wygenerowania bez rekordu historii, backend dopisuje brakujący wpis i zachowuje identyfikator. Gdy wskaźnik prowadzi do unieważnionego kodu, backend przywraca powiązanie z istniejącym aktywnym kodem tego urządzenia albo generuje nowy identyfikator, jeśli aktywny kod nie istnieje. Historia unieważnienia pozostaje zapisana.
 
 ## Pierwsze zlecenie serwisowe (SCRUM-65)
 
@@ -18,7 +18,7 @@ Przy nieodpowiednim typie dla aktualnej historii urządzenia odpowiedź to `409`
 
 ## Stan kodu w odpowiedziach API
 
-- `ServiceObjectResponse`, zwracane przy odczycie szczegółów, tworzeniu i edycji obiektu, zawiera `firstOrderRequired`, `qrWillBeGenerated` i `qrCode`. `firstOrderRequired` ma wartość `true` wyłącznie wtedy, gdy urządzenie nie ma żadnego zlecenia, również jeśli posiada aktywny QR. Gdy `qrWillBeGenerated` to `true`, kod powstanie przy następnym poprawnie utworzonym zleceniu. Dotychczasowe pola `publicId` i `qrGeneratedAt` są nadal dostępne.
+- `ServiceObjectResponse`, zwracane przy odczycie szczegółów, tworzeniu i edycji obiektu, zawiera `firstOrderRequired`, `qrWillBeGenerated` i `qrCode`. `firstOrderRequired` ma wartość `true` wyłącznie wtedy, gdy urządzenie nie ma żadnego zlecenia, również jeśli posiada aktywny QR. Gdy `qrWillBeGenerated` to `true`, przy następnym poprawnie utworzonym zleceniu backend zapewni aktywny kod. Dotychczasowe pola `publicId` i `qrGeneratedAt` są nadal dostępne.
 - `ServiceOrderResponse` i `TechnicianServiceOrderResponse` zawierają `firstOrder` i `qrCode`. `firstOrder` wskazuje najstarsze zlecenie dla obiektu, także gdy jest zamknięte lub anulowane. Przy tej samej dacie utworzenia kolejność ustala identyfikator zlecenia. `qrCode` opisuje bieżący kod obiektu.
 
 Przykładowy stan wygenerowanego kodu przed naklejeniem

@@ -137,6 +137,91 @@ class ServiceOrderQrGenerationTest extends OrderApiFixture {
     }
 
     @Test
+    void firstOrderKeepsAnExistingConfirmedCodeAndItsAudit() throws Exception {
+        var existing = storedCode(ServiceObjectQrCode.Status.ACTIVE);
+        var technician = accounts.findByEmail("technician@example.com").orElseThrow();
+        var confirmedAt = existing.getGeneratedAt().plusHours(1);
+        existing.setConfirmedAt(confirmedAt);
+        existing.setConfirmedByUser(technician);
+        qrCodes.saveAndFlush(existing);
+        setCurrentCode(existing);
+        var session = ownerWithAvailability();
+
+        mvc.perform(get("/api/service-objects/" + serviceObject.getId()).session(session))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.firstOrderRequired").value(true))
+                .andExpect(jsonPath("$.qrWillBeGenerated").value(false));
+        createOrder(session, "FIRST_SERVICE").andExpect(status().isCreated())
+                .andExpect(jsonPath("$.qrCode.confirmed").value(true))
+                .andExpect(jsonPath("$.qrCode.confirmedByUserId").value(technician.getId().toString()));
+
+        var object = objects.findById(serviceObject.getId()).orElseThrow();
+        var unchanged = qrCodes.findByPublicId(existing.getPublicId()).orElseThrow();
+        assertThat(object.getPublicId()).isEqualTo(existing.getPublicId());
+        assertThat(object.getQrGeneratedAt()).isEqualTo(existing.getGeneratedAt());
+        assertThat(unchanged.getConfirmedAt()).isEqualTo(confirmedAt);
+        assertThat(unchanged.getGeneratedByUser().getId()).isEqualTo(owner.getId());
+        assertThat(codeCount(object.getId())).isEqualTo(1);
+    }
+
+    @Test
+    void generatesNewCodeWhenTheReferencedCodeWasRevoked() throws Exception {
+        var revoked = storedCode(ServiceObjectQrCode.Status.REVOKED);
+        setCurrentCode(revoked);
+        var session = ownerWithAvailability();
+        mvc.perform(get("/api/service-objects/" + serviceObject.getId()).session(session))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.qrWillBeGenerated").value(true))
+                .andExpect(jsonPath("$.qrCode.generated").value(false));
+
+        createOrder(session, "FIRST_SERVICE").andExpect(status().isCreated())
+                .andExpect(jsonPath("$.qrCode.generated").value(true))
+                .andExpect(jsonPath("$.qrCode.confirmed").value(false));
+
+        var object = objects.findById(serviceObject.getId()).orElseThrow();
+        assertThat(object.getPublicId()).isNotEqualTo(revoked.getPublicId());
+        var active = qrCodes.findByPublicId(object.getPublicId()).orElseThrow();
+        assertThat(active.getStatus()).isEqualTo(ServiceObjectQrCode.Status.ACTIVE);
+        assertThat(active.getGeneratedByUser().getId()).isEqualTo(owner.getId());
+        assertThat(active.getGeneratedAt()).isEqualTo(object.getQrGeneratedAt());
+        var old = qrCodes.findByPublicId(revoked.getPublicId()).orElseThrow();
+        assertThat(old.getStatus()).isEqualTo(ServiceObjectQrCode.Status.REVOKED);
+        assertThat(old.getRevokedAt()).isEqualTo(revoked.getRevokedAt());
+        assertThat(codeCount(object.getId())).isEqualTo(2);
+        mvc.perform(get("/api/qr-codes/" + revoked.getPublicId()).session(session))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("REVOKED"));
+    }
+
+    @Test
+    void restoresThePointerToAnExistingActiveCodeInsteadOfGeneratingAnother() throws Exception {
+        var revoked = storedCode(ServiceObjectQrCode.Status.REVOKED);
+        var active = storedCode(ServiceObjectQrCode.Status.ACTIVE);
+        setCurrentCode(revoked);
+
+        createOrder(ownerWithAvailability(), "FIRST_SERVICE").andExpect(status().isCreated());
+
+        var object = objects.findById(serviceObject.getId()).orElseThrow();
+        assertThat(object.getPublicId()).isEqualTo(active.getPublicId());
+        assertThat(object.getQrGeneratedAt()).isEqualTo(active.getGeneratedAt());
+        assertThat(codeCount(object.getId())).isEqualTo(2);
+        assertThat(qrCodes.findAllByServiceObjectIdAndStatus(object.getId(), ServiceObjectQrCode.Status.ACTIVE))
+                .hasSize(1);
+    }
+
+    @Test
+    void rejectsAmbiguousActiveCodesWithoutCreatingAnOrder() throws Exception {
+        var first = storedCode(ServiceObjectQrCode.Status.ACTIVE);
+        storedCode(ServiceObjectQrCode.Status.ACTIVE);
+        setCurrentCode(first);
+
+        createOrder(ownerWithAvailability(), "FIRST_SERVICE").andExpect(status().isConflict());
+
+        assertThat(orders.existsByServiceObjectId(serviceObject.getId())).isFalse();
+        assertThat(codeCount(serviceObject.getId())).isEqualTo(2);
+        assertThat(objects.findById(serviceObject.getId()).orElseThrow().getPublicId()).isEqualTo(first.getPublicId());
+    }
+
+    @Test
     void seedKeepsAnActiveUnconfirmedCodeAcrossRuns() throws Exception {
         var demo = demoObject();
         var code = qrCodes.findByPublicId(demo.getPublicId()).orElseThrow();
@@ -265,6 +350,25 @@ class ServiceOrderQrGenerationTest extends OrderApiFixture {
     private int codeCount(UUID objectId) {
         return jdbc.queryForObject("select count(*) from service_object_qr_code where service_object_id = ?",
                 Integer.class, objectId);
+    }
+
+    private ServiceObjectQrCode storedCode(ServiceObjectQrCode.Status status) {
+        var code = new ServiceObjectQrCode();
+        code.setServiceObject(serviceObject);
+        code.setPublicId(UUID.randomUUID());
+        code.setStatus(status);
+        code.setGeneratedByUser(owner);
+        code.setGeneratedAt(now().minusDays(1).truncatedTo(ChronoUnit.SECONDS));
+        if (status == ServiceObjectQrCode.Status.REVOKED) {
+            code.setRevokedAt(code.getGeneratedAt().plusHours(2));
+            code.setRevokedByUser(accounts.findByEmail("technician@example.com").orElseThrow());
+        }
+        return qrCodes.saveAndFlush(code);
+    }
+
+    private void setCurrentCode(ServiceObjectQrCode code) {
+        jdbc.update("update service_object set public_id = ?, qr_generated_at = ? where id = ?",
+                code.getPublicId(), code.getGeneratedAt(), serviceObject.getId());
     }
 
     private ServiceObject demoObject() {

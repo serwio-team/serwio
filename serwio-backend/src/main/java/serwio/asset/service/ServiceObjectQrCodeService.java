@@ -21,6 +21,7 @@ import serwio.asset.model.ServiceObjectQrCode;
 import serwio.asset.repository.QrReplacementRequestRepository;
 import serwio.asset.repository.ServiceObjectQrCodeRepository;
 import serwio.asset.repository.ServiceObjectRepository;
+import serwio.exception.ConflictException;
 import serwio.exception.ResourceNotFoundException;
 import serwio.order.repository.ServiceOrderRepository;
 import serwio.security.CurrentUser;
@@ -44,6 +45,10 @@ public class ServiceObjectQrCodeService {
             return new QrCodeStatusResponse(false, null, false, null, null, null);
         }
         var code = qrCodes.findByPublicId(object.getPublicId()).orElse(null);
+        if (code != null && (code.getStatus() != ServiceObjectQrCode.Status.ACTIVE
+                || !object.getId().equals(code.getServiceObject().getId()))) {
+            return new QrCodeStatusResponse(false, null, false, null, null, null);
+        }
         return status(generatedAt, code);
     }
 
@@ -153,15 +158,28 @@ public class ServiceObjectQrCodeService {
     public void ensureActiveCode(ServiceObject object, UserAccount generatedBy, OffsetDateTime now) {
         var publicId = object.getPublicId();
         var generatedAt = object.getQrGeneratedAt();
-        if (publicId != null && generatedAt != null) {
-            // Starszy zapis może zawierać kod bez wpisu historii i informacji o autorze.
-            if (qrCodes.findByPublicId(publicId).isEmpty()) {
-                saveActiveCode(object, publicId, generatedAt, null);
-            }
+        var referencedCode = publicId == null ? null : qrCodes.findByPublicId(publicId).orElse(null);
+        if (referencedCode != null && !object.getId().equals(referencedCode.getServiceObject().getId())) {
+            throw new ConflictException("Kod QR jest przypisany do innego obiektu serwisowego.");
+        }
+
+        var activeCodes = qrCodes.findAllByServiceObjectIdAndStatus(object.getId(), ServiceObjectQrCode.Status.ACTIVE);
+        if (activeCodes.size() > 1) {
+            throw new ConflictException("Obiekt serwisowy ma więcej niż jeden aktywny kod QR.");
+        }
+        if (!activeCodes.isEmpty()) {
+            var active = activeCodes.getFirst();
+            object.setPublicId(active.getPublicId());
+            object.setQrGeneratedAt(active.getGeneratedAt());
             return;
         }
 
-        if (publicId == null) {
+        if (referencedCode == null && publicId != null && generatedAt != null) {
+            // Starszy zapis może zawierać kod bez wpisu historii i informacji o autorze.
+            saveActiveCode(object, publicId, generatedAt, null);
+            return;
+        }
+        if (publicId == null || referencedCode != null) {
             publicId = UUID.randomUUID();
         }
         saveActiveCode(object, publicId, now, generatedBy);

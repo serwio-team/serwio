@@ -319,11 +319,20 @@ export function useTechnicianServiceOrderList(userId: string) {
   });
 }
 
+const SCHEDULING_REFRESH_MS = 15_000;
+
+export function isTemporaryReadError(error: unknown) {
+  return error instanceof TypeError || (error instanceof ApiError && error.status >= 500);
+}
+
 export function useServiceOrder(id: string | undefined, technicianUserId?: string) {
   return useQuery<ServiceOrderResponse | TechnicianServiceOrderResponse>({
     queryKey: technicianUserId ? queryKeys.technicianOrder(technicianUserId, id ?? '') : queryKeys.serviceOrder(id ?? ''),
     queryFn: () => technicianUserId ? api.getTechnicianServiceOrder(id!) : api.getServiceOrder(id!),
     enabled: Boolean(id),
+    refetchInterval: ({ state }) => technicianUserId && state.data &&
+      (state.error ? isTemporaryReadError(state.error) : state.data.currentStatus === 'AWAITING_SCHEDULING')
+      ? SCHEDULING_REFRESH_MS : false,
   });
 }
 
@@ -339,6 +348,9 @@ export function useServiceVisits(userId: string, orderId: string) {
   return useQuery({
     queryKey: queryKeys.serviceVisits(userId, orderId),
     queryFn: () => api.getTechnicianServiceVisits(orderId),
+    gcTime: 0,
+    refetchInterval: ({ state }) => state.data?.visits.some((visit) => visit.status === 'DRAFT')
+      && (!state.error || isTemporaryReadError(state.error)) ? SCHEDULING_REFRESH_MS : false,
   });
 }
 

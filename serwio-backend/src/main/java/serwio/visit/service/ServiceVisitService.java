@@ -7,6 +7,7 @@ import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 import serwio.account.repository.UserAccountRepository;
 import serwio.exception.ResourceNotFoundException;
@@ -35,9 +36,18 @@ public class ServiceVisitService {
     private final UserAccountRepository accounts;
     private final CurrentUser currentUser;
 
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public List<VisitTechnicianResponse> candidates(UUID orderId) {
-        orders.findByIdAndServiceCompanyUserId(orderId, currentUser.id())
-                .orElseThrow(() -> orderNotFound(orderId));
+        var userId = currentUser.id();
+        var account = accounts.findById(userId).orElseThrow(() -> new AccessDeniedException("Brak konta użytkownika."));
+        var authorized = switch (account.getRole()) {
+            case "SERVICE_COMPANY" -> orders.findByIdAndServiceCompanyUserId(orderId, userId).isPresent();
+            case "TECHNICIAN" -> orders.hasCurrentTechnicianAccess(orderId, userId);
+            default -> false;
+        };
+        if (!authorized) {
+            throw orderNotFound(orderId);
+        }
         return orders.findEligibleTechnicians(orderId).stream().map(VisitTechnicianResponse::from).toList();
     }
 

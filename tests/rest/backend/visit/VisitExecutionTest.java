@@ -55,7 +55,7 @@ class VisitExecutionTest extends OrderApiFixture {
         assertThat(stored.getCompletedAt().toInstant()).isEqualTo(completed.toInstant());
         assertThat(statusHistory()).containsExactly("ASSIGNED", "AWAITING_SCHEDULING", "VISIT_CONFIRMED",
                 "IN_PROGRESS", "COMPLETED");
-        visitWrite(post(orderPath(orderId) + "/visits"), company,
+        visitWrite(post(orderPath(orderId) + "/visits"), coordinator,
                 Map.of("technicianIds", List.of(t1.getId()), "coordinatorTechnicianId", t1.getId()))
                 .andExpect(status().isConflict());
     }
@@ -98,11 +98,11 @@ class VisitExecutionTest extends OrderApiFixture {
         assertThat(currentStatus()).isEqualTo("REVISIT_REQUIRED");
 
         put(company, body(1, List.of(), List.of(t2.getId()), t2.getId())).andExpect(status().isOk());
-        var cancelledReplacement = postDraft(orderId, company, List.of(t2.getId()), t2.getId());
+        var cancelledReplacement = postDraft(orderId, List.of(t2.getId()), t2);
         mvc.perform(post(base + cancelledReplacement + "/cancel").session(company).with(csrf()))
                 .andExpect(status().isOk());
         assertThat(currentStatus()).isEqualTo("REVISIT_REQUIRED");
-        var replacement = postDraft(orderId, company, List.of(t2.getId()), t2.getId());
+        var replacement = postDraft(orderId, List.of(t2.getId()), t2);
         var replacementStart = firstStart.plusHours(3);
         confirmDraft(replacement, t2, replacementStart);
 
@@ -143,12 +143,11 @@ class VisitExecutionTest extends OrderApiFixture {
                 .containsExactlyInAnyOrder(200, 409);
         assertThat(statusHistory()).endsWith("IN_PROGRESS", "REVISIT_REQUIRED");
 
-        var secondCompanySession = login(companyA);
         var staffing = Map.of("technicianIds", List.of(t1.getId()), "coordinatorTechnicianId", t1.getId());
         when(visitClock.instant()).thenReturn(planned.plusMinutes(35).toInstant());
         assertThat(concurrently(
-                () -> visitWrite(post(path), company, staffing).andReturn().getResponse().getStatus(),
-                () -> visitWrite(post(path), secondCompanySession, staffing).andReturn().getResponse().getStatus()))
+                () -> visitWrite(post(path), firstCoordinator, staffing).andReturn().getResponse().getStatus(),
+                () -> visitWrite(post(path), secondCoordinator, staffing).andReturn().getResponse().getStatus()))
                 .containsExactlyInAnyOrder(201, 409);
         assertThat(visits.findAllByServiceOrderIdOrderByCreatedAtDescIdAsc(orderId))
                 .extracting(ServiceVisit::getStatus).containsExactly("DRAFT", "COMPLETED");

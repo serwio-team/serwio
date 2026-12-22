@@ -58,6 +58,10 @@ public interface ServiceOrderRepository extends JpaRepository<ServiceOrder, UUID
             + ELIGIBLE_TECHNICIAN + " order by t.displayName, t.id")
     List<Technician> findEligibleTechnicians(UUID orderId);
 
+    @Query("select t.id from Technician t, ServiceOrder o where o.id = :orderId and "
+            + ELIGIBLE_TECHNICIAN + " order by t.id")
+    List<UUID> findEligibleTechnicianIds(UUID orderId);
+
     @EntityGraph(attributePaths = {"serviceObject.location"})
     @Query("select o from ServiceOrder o where o.serviceObject.location.assetOwner.user.id = :userId and (:status is null or o.currentStatus = :status)")
     Page<ServiceOrder> findForOwner(UUID userId, String status, Pageable pageable);

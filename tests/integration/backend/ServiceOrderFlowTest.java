@@ -95,31 +95,24 @@ class ServiceOrderFlowTest extends HttpFlowFixture {
         technician.login("technician@example.com", COMPANY_PASSWORD);
 
         var suffix = UUID.randomUUID().toString();
-        var locationId = owner.post("/api/locations", 201, Map.of(
-                "name", "Lokalizacja rezerwacji " + suffix,
-                "addressLine", "Testowa 2",
-                "city", "Warszawa",
-                "postalCode", "00-002",
-                "country", "PL",
-                "timezone", WARSAW.getId())).path("id").asText();
-        var objectId = owner.post("/api/service-objects", 201, Map.of(
-                "locationId", locationId,
-                "name", "Urządzenie rezerwacji " + suffix,
-                "type", "AC")).path("id").asText();
-
         var technicianProfile = technician.get("/api/technicians/me");
         var branchId = technicianProfile.path("branchId").asText();
         var technicianId = technicianProfile.path("id").asText();
         var start = LocalDate.now(WARSAW).plusDays(3).atTime(9, 0).atZone(WARSAW).toOffsetDateTime();
-        owner.put("/api/locations/" + locationId + "/availability", 200, Map.of("days", List.of(Map.of(
-                "dayOfWeek", start.getDayOfWeek().getValue(),
-                "intervals", List.of(Map.of("from", "00:00", "to", "24:00"))))));
-
         var acceptPaths = new ArrayList<String>();
         for (int i = 0; i < 2; i++) {
+            var locationId = owner.post("/api/locations", 201, Map.of(
+                    "name", "Lokalizacja rezerwacji " + suffix + " " + i,
+                    "addressLine", "Testowa " + (i + 1), "city", "Warszawa",
+                    "postalCode", "00-002", "country", "PL", "timezone", WARSAW.getId())).path("id").asText();
+            var objectId = owner.post("/api/service-objects", 201, Map.of(
+                    "locationId", locationId, "name", "Urządzenie rezerwacji " + suffix, "type", "AC")).path("id").asText();
+            owner.put("/api/locations/" + locationId + "/availability", 200, Map.of("days", List.of(Map.of(
+                    "dayOfWeek", start.getDayOfWeek().getValue(),
+                    "intervals", List.of(Map.of("from", "00:00", "to", "24:00"))))));
             var orderId = owner.post("/api/service-orders", 201, Map.of(
                     "serviceObjectId", objectId,
-                    "orderType", i == 0 ? "FIRST_SERVICE" : "REPAIR",
+                    "orderType", "FIRST_SERVICE",
                     "description", "Weryfikacja rezerwacji " + i)).path("id").asText();
             var orderPath = "/api/service-orders/" + orderId;
             company.put(orderPath + "/assignment", 200, Map.of(
@@ -127,7 +120,7 @@ class ServiceOrderFlowTest extends HttpFlowFixture {
                     "branchIds", List.of(branchId),
                     "technicianIds", List.of(technicianId),
                     "coordinatorTechnicianId", technicianId));
-            var visitId = company.post(orderPath + "/visits", 201, Map.of(
+            var visitId = technician.post(orderPath + "/visits", 201, Map.of(
                     "technicianIds", List.of(technicianId),
                     "coordinatorTechnicianId", technicianId)).path("id").asText();
             var visitPath = orderPath + "/visits/" + visitId;
@@ -245,8 +238,8 @@ class ServiceOrderFlowTest extends HttpFlowFixture {
             assertThat(reader.get(reportPath).path("diagnosis").asText()).isEqualTo("Zatkany filtr");
         }
         var staffing = Map.of("technicianIds", List.of(technicianId), "coordinatorTechnicianId", technicianId);
-        assertThat(company.post(orderPath + "/visits", 409, staffing).path("code").asText())
-                .isEqualTo("INVALID_VISIT_STATE");
+        company.post(orderPath + "/visits", 403, staffing);
+        technician.post(orderPath + "/visits", 404, staffing);
         company.put(completedVisitPath + "/staffing", 409, staffing);
         company.post(completedVisitPath + "/cancel", 409, null);
         technician.post(completedVisitPath + "/start", 404, null);
@@ -263,15 +256,27 @@ class ServiceOrderFlowTest extends HttpFlowFixture {
 
     private String runVisit(Api owner, Api company, Api technician, String orderPath, String technicianId,
                             OffsetDateTime start, String outcome) throws Exception {
-        var visit = company.post(orderPath + "/visits", 201, Map.of("technicianIds", List.of(technicianId),
-                "coordinatorTechnicianId", technicianId));
+        assertThat(company.get(orderPath).path("currentStatus").asText()).isIn("ASSIGNED", "REVISIT_REQUIRED");
+        assertThat(technician.get(orderPath + "/visits/candidates")).anySatisfy(candidate ->
+                assertThat(candidate.path("id").asText()).isEqualTo(technicianId));
+        var staffing = Map.of("technicianIds", List.of(technicianId), "coordinatorTechnicianId", technicianId);
+        company.post(orderPath + "/visits", 403, staffing);
+        var visit = technician.post(orderPath + "/visits", 201, staffing);
         var visitPath = orderPath + "/visits/" + visit.path("id").asText();
         assertThat(visit.path("status").asText()).isEqualTo("DRAFT");
+        assertThat(company.get(orderPath).path("currentStatus").asText()).isEqualTo("AWAITING_SCHEDULING");
+        assertThat(company.get(orderPath + "/visits").path("visits").path(0)).isEqualTo(visit);
         var proposed = technician.post(visitPath + "/proposals", 200,
                 Map.of("startsAt", start.toString(), "endsAt", start.plusHours(1).toString()));
+        assertThat(company.get(orderPath + "/visits").path("visits").path(0)).isEqualTo(proposed);
         var acceptPath = visitPath + "/proposals/" + proposed.path("currentProposal").path("id").asText() + "/accept";
         technician.post(acceptPath, 403, null);
-        assertThat(owner.post(acceptPath, 200, null).path("status").asText()).isEqualTo("CONFIRMED");
+        var confirmed = owner.post(acceptPath, 200, null);
+        assertThat(confirmed.path("status").asText()).isEqualTo("CONFIRMED");
+        assertThat(company.get(orderPath).path("currentStatus").asText()).isEqualTo("VISIT_CONFIRMED");
+        for (var reader : List.of(owner, company, technician)) {
+            assertThat(reader.get(orderPath + "/visits").path("visits").path(0)).isEqualTo(confirmed);
+        }
         when(visitClock.instant()).thenReturn(start.toInstant());
         assertThat(technician.post(visitPath + "/start", 200, null).path("status").asText()).isEqualTo("IN_PROGRESS");
         when(visitClock.instant()).thenReturn(start.plusMinutes(30).toInstant());

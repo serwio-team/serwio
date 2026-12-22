@@ -83,7 +83,7 @@ class QrCodeConfirmationApiTest extends OrderApiFixture {
         var company = login(companyA);
         put(company, body(0, List.of(a1.getId(), a2.getId()), List.of(), t1.getId()))
                 .andExpect(status().isOk());
-        var visitId = postDraft(orderId, company, List.of(t1.getId()), t1.getId());
+        var visitId = postDraft(orderId, List.of(t1.getId()), t1);
 
         confirm(publicId, coordinator).andExpect(status().isNotFound());
         confirmDraft(visitId, t1, nextTuesday(9));

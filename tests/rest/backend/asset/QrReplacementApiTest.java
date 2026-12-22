@@ -141,7 +141,7 @@ class QrReplacementApiTest extends OrderApiFixture {
         mvc.perform(post(codePath(replacement) + "/confirm").session(performer).with(csrf()))
                 .andExpect(status().isNotFound());
 
-        var visitId = postDraft(orderId, company, List.of(t1.getId()), t1.getId());
+        var visitId = postDraft(orderId, List.of(t1.getId()), t1);
         var otherAssignee = login(t2.getUser());
         mvc.perform(get(orderPath(orderId)).session(otherAssignee)).andExpect(status().isOk())
                 .andExpect(jsonPath("$.canReplaceQr").value(true));

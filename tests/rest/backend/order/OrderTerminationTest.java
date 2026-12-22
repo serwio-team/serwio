@@ -27,7 +27,7 @@ class OrderTerminationTest extends OrderApiFixture {
         var newOrder = newOrder(firmA, "NEW", serviceObject).getId();
         orderAction(newOrder, "cancel", company).andExpect(status().isOk());
         put(company, body(0, List.of(a1.getId()), List.of(t1.getId()), t1.getId())).andExpect(status().isOk());
-        var draft = postDraft(orderId, company, List.of(t1.getId()), t1.getId());
+        var draft = postDraft(orderId, List.of(t1.getId()), t1);
         setTuesdayHours(ownerSession, serviceObject.getLocation().getId(), "08:00", "16:00");
         var proposal = propose(orderPath(orderId) + "/visits/" + draft + "/proposals", coordinator, nextTuesday(9));
 
@@ -57,7 +57,7 @@ class OrderTerminationTest extends OrderApiFixture {
         var start = nextTuesday(9);
         var confirmed = confirmVisit(company, List.of(t1.getId()), t1, start);
         var otherOrder = newOrder(firmA, "NEW", serviceObject).getId();
-        var draft = createDraft(otherOrder, company, List.of(t1.getId()), t1.getId());
+        var draft = createDraft(otherOrder, company, List.of(t1.getId()), t1);
         var proposalPath = orderPath(otherOrder) + "/visits/" + draft + "/proposals";
         visitWrite(post(proposalPath), coordinator, timeRange(start, start.plusHours(1)))
                 .andExpect(status().isConflict());
@@ -146,7 +146,7 @@ class OrderTerminationTest extends OrderApiFixture {
         var detail = orderPath(orderId);
         put(company, body(0, List.of(a1.getId()), List.of(individual.getId(), removed.getId()), t1.getId()))
                 .andExpect(status().isOk());
-        postDraft(orderId, company, List.of(t1.getId()), t1.getId());
+        postDraft(orderId, List.of(t1.getId()), t1);
         moveTechnician(company, departure, a2);
         put(company, body(1, List.of(a1.getId()), List.of(individual.getId()), t1.getId())).andExpect(status().isOk());
         orderAction(orderId, "cancel", company).andExpect(status().isOk());

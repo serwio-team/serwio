@@ -161,15 +161,15 @@ class ServiceReportTest extends OrderApiFixture {
         finalizeReportRequest(author).andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("INVALID_ORDER_STATE"));
 
-        var cancelled = postDraft(orderId, company, List.of(t1.getId()), t1.getId());
+        var cancelled = postDraft(orderId, List.of(t1.getId()), t1);
         var visitsPath = orderPath(orderId) + "/visits/";
         mvc.perform(post(visitsPath + cancelled + "/cancel").session(company).with(csrf()))
                 .andExpect(status().isOk());
         var planned = nextTuesday(9);
-        var completed = postDraft(orderId, company, List.of(t2.getId()), t2.getId());
+        var completed = postDraft(orderId, List.of(t2.getId()), t2);
         confirmDraft(completed, t2, planned);
         var otherOrder = newOrder(firmA, "NEW", serviceObject).getId();
-        var otherVisit = createDraft(otherOrder, company, List.of(t1.getId()), t1.getId());
+        var otherVisit = createDraft(otherOrder, company, List.of(t1.getId()), t1);
         var otherProposalPath = orderPath(otherOrder) + "/visits/" + otherVisit + "/proposals";
         var otherProposal = propose(otherProposalPath, author, planned.plusHours(1));
         mvc.perform(post(otherProposalPath + "/" + otherProposal + "/accept").session(login(owner)).with(csrf()))
@@ -238,7 +238,7 @@ class ServiceReportTest extends OrderApiFixture {
         var planned = nextTuesday(9);
         var earlierVisit = confirmVisit(company, List.of(t1.getId()), t1, planned);
         recordVisitResult(orderId, earlierVisit, previousCoordinator, "REVISIT_REQUIRED");
-        var laterVisit = postDraft(orderId, company, List.of(t2.getId()), t2.getId());
+        var laterVisit = postDraft(orderId, List.of(t2.getId()), t2);
         confirmDraft(laterVisit, t2, planned.plusHours(2));
         recordVisitResult(orderId, laterVisit, nextCoordinator, "COMPLETED");
 

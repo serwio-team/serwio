@@ -1,14 +1,14 @@
-# Planowanie wizyty (SCRUM-40)
+# Planowanie wizyty (SCRUM-40, SCRUM-67)
 
-Kontrakt dla paneli firmy (SCRUM-45), właściciela (SCRUM-46) i serwisanta
-(SCRUM-49). Wszystkie ścieżki są względne do `/api/service-orders/{orderId}`.
+Kontrakt dla paneli firmy (SCRUM-45, SCRUM-73), właściciela (SCRUM-46) i serwisanta
+(SCRUM-49, SCRUM-72). Wszystkie ścieżki są względne do `/api/service-orders/{orderId}`.
 Żądania wymagają sesji, a zapis także tokenu CSRF.
 
 | Metoda i ścieżka | Kto | Wynik |
 | --- | --- | --- |
-| `GET /visits` | Firma zlecenia, właściciel lokalizacji, serwisant z bieżącym dostępem | `200` z godzinami lokalizacji i wizytami, od najnowszej |
-| `GET /visits/candidates` | Firma zlecenia | `200` z tablicą kandydatów, każdy z `id`, `displayName` i `branchId` |
-| `POST /visits` | Firma zlecenia | `201` ze szczegółami pierwszej lub kolejnej wizyty |
+| `GET /visits` | Firma zlecenia, właściciel lokalizacji, serwisant z dostępem do zlecenia | `200` z godzinami lokalizacji i wizytami, od najnowszej |
+| `GET /visits/candidates` | Firma zlecenia i aktualnie przydzielony serwisant | `200` z tablicą kandydatów, każdy z `id`, `displayName` i `branchId` |
+| `POST /visits` | Aktualnie przydzielony serwisant | `201` ze szczegółami pierwszej lub kolejnej wizyty |
 | `PUT /visits/{visitId}/staffing` | Firma zlecenia | `200` ze szczegółami wizyty po zmianie obsady |
 | `POST /visits/{visitId}/proposals` | Koordynator wizyty | `200` ze szczegółami wizyty z nową propozycją |
 | `POST /visits/{visitId}/proposals/{proposalId}/counter` | Druga strona uzgodnienia | `200` ze szczegółami wizyty z nową propozycją |
@@ -61,8 +61,20 @@ zwracają pojedynczą wizytę w tym samym formacie co element `visits`.
 
 Lista wykonawców jest niepusta i bez powtórzeń. Koordynator jest jednym
 z wykonawców. Kandydat ma aktywne konto, profil i oddział oraz aktualny przydział
-osobisty lub oddziałowy do tego zlecenia. Zmiana obsady lub koordynatora podczas
-uzgadniania wygasza propozycję. Identyczny zapis zachowuje ją w mocy.
+osobisty lub oddziałowy do tego zlecenia. Serwisant tworzący wizytę wskazuje
+siebie jako jej koordynatora. Może wybrać także innych uprawnionych wykonawców
+z listy `GET /visits/candidates`. Identyfikatory w żądaniu to identyfikatory
+profili serwisantów (`GET /api/technicians/me`, pole `id`). Koordynator zlecenia
+może być innym przydzielonym serwisantem.
+
+Firma serwisowa zarządza przydziałem zlecenia i odczytuje listę oraz statusy wizyt.
+Może korygować obsadę szkicu lub anulować wizytę według dotychczasowych reguł.
+Zmiana obsady lub koordynatora podczas uzgadniania wygasza propozycję. Identyczny
+zapis zachowuje ją w mocy. Historyczny dostęp do zamkniętego zlecenia pozwala
+odczytać wizyty; dostęp do kandydatów i tworzenia wymaga aktualnego przydziału.
+Odczyt kandydatów używa jednego spójnego stanu danych dla weryfikacji dostępu
+i listy wykonawców. Tworzenie wizyty oraz korekta obsady szkicu blokują wszystkie
+wybrane profile serwisantów i ponownie sprawdzają uprawnienia przed zapisem.
 
 ## Uzgadnianie terminu
 
@@ -90,13 +102,18 @@ wcześniej potwierdzonych chwil wizyty.
 
 | Zdarzenie | Stan wizyty | Status zlecenia |
 | --- | --- | --- |
-| Utworzenie dla otwartego zlecenia w `ASSIGNED` lub `REVISIT_REQUIRED` | `DRAFT` | `AWAITING_SCHEDULING` |
+| Utworzenie przez przydzielonego serwisanta dla otwartego zlecenia w `ASSIGNED` lub `REVISIT_REQUIRED` | `DRAFT` | `AWAITING_SCHEDULING` |
 | Akceptacja przez drugą stronę | `CONFIRMED` | `VISIT_CONFIRMED` |
 | Anulowanie szkicu lub potwierdzonej wizyty przed początkiem terminu | `CANCELLED` | `ASSIGNED` dla pierwszej wizyty albo `REVISIT_REQUIRED` po wizycie wymagającej powrotu |
 
 Zlecenie ma najwyżej jedną niezakończoną wizytę. Po potwierdzeniu obsada,
 koordynator i termin są zablokowane. Zmiana wymaga anulowania i utworzenia
 nowej wizyty z nowym ID. Historia wizyt i propozycji pozostaje zapisana.
+Przy tworzeniu wizyty wpis historii statusu `AWAITING_SCHEDULING` wskazuje
+konto zalogowanego serwisanta. Zapisane wcześniej szkice i potwierdzone wizyty
+zachowują identyfikatory, dotychczasową obsadę, terminy i historycznych aktorów
+zmian. Ich aktualnie uprawnieni koordynatorzy mogą kontynuować uzgadnianie lub
+realizację.
 
 ## Realizacja i wynik wizyty
 
@@ -113,7 +130,8 @@ ponownej wizyty”). W obu przypadkach stan wizyty to `COMPLETED`. Status zlecen
 odpowiada wynikowi. W odpowiedzi i w `GET /visits` pola `startedAt`,
 `completedAt` i `outcome` pojawiają się z wartością `null` przed odpowiednią
 akcją. `startsAt` i `endsAt` nadal opisują uzgodniony termin. Po wyniku
-`REVISIT_REQUIRED` firma może przeplanować obsadę i utworzyć nową wizytę.
+`REVISIT_REQUIRED` firma może zmienić przydział zlecenia, a przydzielony
+serwisant może utworzyć kolejną wizytę i zaproponować termin.
 
 ## Anulowanie i zamknięcie zlecenia
 
@@ -135,9 +153,9 @@ zamknięcie. Autor musi być w obsadzie co najmniej jednej wizyty w stanie
 
 | HTTP | Znaczenie |
 | --- | --- |
-| `400` | Niepoprawne dane, np. nieprawidłowa obsada lub przesunięcie czasu. `errors` zawiera listy komunikatów według pola. |
+| `400` | Niepoprawne dane, np. nieprawidłowa obsada, koordynator inny niż serwisant tworzący wizytę lub przesunięcie czasu. `errors` zawiera listy komunikatów według pola. |
 | `401` | Brak ważnej sesji |
-| `403` | Niedozwolona akcja, np. odpowiedź autora na własną propozycję, lub brak CSRF |
+| `403` | Niedozwolona akcja, np. próba tworzenia wizyty przez firmę serwisową lub właściciela, odpowiedź autora na własną propozycję, lub brak CSRF |
 | `404` | Zlecenie albo wizyta niedostępne dla bieżącego konta |
 | `409` | Konflikt stanu, propozycji lub terminu. `code` rozróżnia przyczynę. |
 

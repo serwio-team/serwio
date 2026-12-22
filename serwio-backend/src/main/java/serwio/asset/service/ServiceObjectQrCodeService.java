@@ -45,9 +45,13 @@ public class ServiceObjectQrCodeService {
             return new QrCodeStatusResponse(false, null, false, null, null, null);
         }
         var code = qrCodes.findByPublicId(object.getPublicId()).orElse(null);
-        if (code != null && (code.getStatus() != ServiceObjectQrCode.Status.ACTIVE
-                || !object.getId().equals(code.getServiceObject().getId()))) {
-            return new QrCodeStatusResponse(false, null, false, null, null, null);
+        if (code != null) {
+            var inactiveCode = code.getStatus() != ServiceObjectQrCode.Status.ACTIVE;
+            var differentObject = !object.getId().equals(code.getServiceObject().getId());
+
+            if (inactiveCode || differentObject) {
+                return new QrCodeStatusResponse(false, null, false, null, null, null);
+            }
         }
         return status(generatedAt, code);
     }

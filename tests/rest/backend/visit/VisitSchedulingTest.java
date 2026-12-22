@@ -5,14 +5,21 @@ import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.Callable;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.mock.web.MockHttpSession;
+import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.transaction.support.TransactionTemplate;
 import serwio.order.model.OrderStatus;
 import serwio.order.model.OrderStatusHistory;
 import serwio.order.repository.OrderStatusHistoryRepository;
 import serwio.restsupport.OrderApiFixture;
+import serwio.technician.model.Technician;
 import serwio.visit.model.ServiceVisit;
 import serwio.visit.model.VisitProposal;
 import serwio.visit.model.VisitProposalStatus;
@@ -213,6 +220,77 @@ class VisitSchedulingTest extends OrderApiFixture {
                 .andExpect(status().isUnauthorized());
         assertThat(visits.findAllByServiceOrderIdOrderByCreatedAtDescIdAsc(orderId)).isEmpty();
         assertThat(statusHistory()).containsExactly("ASSIGNED");
+    }
+
+    @ParameterizedTest
+    @CsvSource({"true,false", "true,true", "false,false", "false,true"})
+    void visitCreationRechecksAllStaffAfterConcurrentTechnicianUpdate(boolean coordinatorLosesAccess,
+                                                                      boolean deactivate) throws Exception {
+        var company = login(companyA);
+        var performer = login(technicianLogin);
+        put(company, body(0, List.of(a1.getId(), a2.getId()), List.of(), t1.getId())).andExpect(status().isOk());
+        var staff = Map.of("technicianIds", List.of(t1.getId(), t2.getId()), "coordinatorTechnicianId", t1.getId());
+        var changed = coordinatorLosesAccess ? t1 : t2;
+        var result = whileUpdatingTechnician(company, changed, deactivate,
+                () -> visitWrite(post(orderPath(orderId) + "/visits"), performer, staff).andReturn());
+
+        assertThat(result.getResponse().getStatus()).isEqualTo(coordinatorLosesAccess ? 404 : 400);
+        if (!coordinatorLosesAccess) {
+            assertThat(mapper.readTree(result.getResponse().getContentAsString())
+                    .path("errors").path("technicianIds").isArray()).isTrue();
+        }
+        assertThat(visits.findAllByServiceOrderIdOrderByCreatedAtDescIdAsc(orderId)).isEmpty();
+        assertThat(currentStatus()).isEqualTo("ASSIGNED");
+        assertThat(statusHistory()).containsExactly("ASSIGNED");
+    }
+
+    @Test
+    void draftStaffCorrectionRejectsAConcurrentlyDeactivatedPerformer() throws Exception {
+        var company = login(companyA);
+        var correctingCompany = login(companyA);
+        put(company, body(0, List.of(a1.getId(), a2.getId()), List.of(), t1.getId())).andExpect(status().isOk());
+        var visitId = postDraft(orderId, List.of(t1.getId()), t1);
+        var staff = Map.of("technicianIds", List.of(t1.getId(), t2.getId()), "coordinatorTechnicianId", t1.getId());
+        var path = orderPath(orderId) + "/visits/" + visitId + "/staffing";
+        var result = whileUpdatingTechnician(company, t2, true,
+                () -> mvc.perform(putRequest(path, staff).session(correctingCompany).with(csrf())).andReturn());
+
+        assertThat(result.getResponse().getStatus()).isEqualTo(400);
+        assertThat(visitStaff.findTechnicianIds(visitId)).containsExactly(t1.getId());
+        assertThat(statusHistory()).containsExactly("ASSIGNED", "AWAITING_SCHEDULING");
+    }
+
+    private MvcResult whileUpdatingTechnician(MockHttpSession company, Technician changed, boolean deactivate,
+                                             Callable<MvcResult> operation) throws Exception {
+        var branchId = deactivate ? changed.getBranch().getId() : branch(firmA, "Oddział bez przydziału", true).getId();
+        try (var executor = Executors.newSingleThreadExecutor()) {
+            var result = new TransactionTemplate(transactionManager).execute(transaction -> {
+                companies.findForUpdateByUserId(companyA.getId()).orElseThrow();
+                technicians.findForUpdateById(changed.getId()).orElseThrow();
+                var pending = executor.submit(operation);
+                try {
+                    // H2 pokazuje sesję oczekującą na blokadę tej transakcji.
+                    var deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+                    var waiting = false;
+                    while (!pending.isDone() && System.nanoTime() < deadline) {
+                        if (jdbc.queryForObject("select count(*) from information_schema.sessions where blocker_id = session_id()",
+                                Integer.class) > 0) {
+                            waiting = true;
+                            break;
+                        }
+                        Thread.sleep(10);
+                    }
+                    assertThat(waiting).isTrue();
+                    mvc.perform(putRequest("/api/technicians/" + changed.getId(), Map.of("branchId", branchId,
+                                    "displayName", changed.getDisplayName(), "active", !deactivate))
+                            .session(company).with(csrf())).andExpect(status().isOk());
+                    return pending;
+                } catch (Exception exception) {
+                    throw new AssertionError(exception);
+                }
+            });
+            return result.get(10, TimeUnit.SECONDS);
+        }
     }
 
     @Test

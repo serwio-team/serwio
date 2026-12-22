@@ -72,6 +72,9 @@ Może korygować obsadę szkicu lub anulować wizytę według dotychczasowych re
 Zmiana obsady lub koordynatora podczas uzgadniania wygasza propozycję. Identyczny
 zapis zachowuje ją w mocy. Historyczny dostęp do zamkniętego zlecenia pozwala
 odczytać wizyty; dostęp do kandydatów i tworzenia wymaga aktualnego przydziału.
+Odczyt kandydatów używa jednego spójnego stanu danych dla weryfikacji dostępu
+i listy wykonawców. Tworzenie wizyty oraz korekta obsady szkicu blokują wszystkie
+wybrane profile serwisantów i ponownie sprawdzają uprawnienia przed zapisem.
 
 ## Uzgadnianie terminu
 

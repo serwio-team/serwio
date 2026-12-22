@@ -18,6 +18,8 @@ Przypadek przeglądu wymaga drugiej wizyty. Scenariusz równoczesnej akceptacji
 sprawdza rezerwację tego samego serwisanta w dwóch różnych lokalizacjach.
 `VisitSchedulingTest` sprawdza również obsługę szkiców i potwierdzonych wizyt
 utworzonych przez firmę serwisową przed zmianą uprawnień SCRUM-67.
+Testy API sprawdzają współbieżny odczyt kandydatów i zmianę przydziału oraz
+utratę dostępu koordynatora i pozostałych wykonawców podczas zapisu obsady.
 
 `QrLifecycleFlowTest` sprawdza typ pierwszego i kolejnego zlecenia, równoczesne
 tworzenie pierwszego zlecenia, generowanie i ponowne użycie kodu, dostęp po

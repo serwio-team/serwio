@@ -17,6 +17,9 @@ import java.util.Optional;
 public interface TechnicianRepository extends JpaRepository<Technician, UUID> {
     Optional<Technician> findByUserId(UUID userId);
 
+    @Query("select t.id from Technician t where t.user.id = :userId")
+    Optional<UUID> findIdByUserId(UUID userId);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     Optional<Technician> findForUpdateByUserId(UUID userId);
 

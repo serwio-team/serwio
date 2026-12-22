@@ -6,6 +6,7 @@ import java.time.ZoneId;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
@@ -53,10 +54,10 @@ public class VisitStaffingService {
         var userId = currentUser.id();
         var order = orders.findForUpdateByIdForTechnician(orderId, userId)
                 .orElseThrow(() -> orderNotFound(orderId));
-        // Blokada profilu zabezpiecza przed równoczesną zmianą oddziału lub aktywności serwisanta.
-        var actor = technicianProfiles.findForUpdateByUserId(userId)
+        var actorId = technicianProfiles.findIdByUserId(userId)
                 .orElseThrow(() -> orderNotFound(orderId));
-        if (!orders.hasCurrentTechnicianAccess(orderId, userId)) {
+        var eligibleIds = orders.findEligibleTechnicianIds(orderId);
+        if (!eligibleIds.contains(actorId)) {
             throw orderNotFound(orderId);
         }
         var status = order.getCurrentStatus();
@@ -66,9 +67,14 @@ public class VisitStaffingService {
                         VisitStatus.CANCELLED.name(), VisitStatus.COMPLETED.name()))) {
             throw new VisitConflictException("INVALID_VISIT_STATE", "Nie można utworzyć wizyty dla tego zlecenia.");
         }
-        var staff = validateStaff(orderId, request);
+        var ids = validateStaffIds(request);
+        lockStaff(eligibleIds, ids);
+        if (!orders.hasCurrentTechnicianAccess(orderId, userId)) {
+            throw orderNotFound(orderId);
+        }
+        var staff = validateStaff(orderId, ids);
         var coordinator = coordinator(staff, request.coordinatorTechnicianId());
-        if (!userId.equals(coordinator.getUser().getId())) {
+        if (!actorId.equals(coordinator.getId())) {
             throw new FieldValidationException(Map.of("coordinatorTechnicianId",
                     List.of("Serwisant tworzący wizytę musi być jej koordynatorem.")));
         }
@@ -82,7 +88,7 @@ public class VisitStaffingService {
         technicians.saveAll(staff.stream().map(technician -> membership(visit, technician)).toList());
 
         order.setCurrentStatus(OrderStatus.AWAITING_SCHEDULING.name());
-        history.save(OrderStatusHistory.forChange(order, actor.getUser(), now));
+        history.save(OrderStatusHistory.forChange(order, coordinator.getUser(), now));
         return readService.response(visit, ZoneId.of(order.getServiceObject().getLocation().getTimezone()));
     }
 
@@ -93,10 +99,11 @@ public class VisitStaffingService {
         if (order.getClosedAt() != null || !VisitStatus.DRAFT.name().equals(visit.getStatus())) {
             throw new VisitConflictException("INVALID_VISIT_STATE", "Obsadę można zmienić podczas uzgadniania terminu.");
         }
-        var staff = validateStaff(orderId, request);
+        var after = validateStaffIds(request);
+        lockStaff(orders.findEligibleTechnicianIds(orderId), after);
+        var staff = validateStaff(orderId, after);
         var previous = technicians.findAllByVisitIdOrderByTechnicianDisplayNameAscTechnicianIdAsc(visitId);
         var before = previous.stream().map(member -> member.getId().getTechnicianId()).collect(Collectors.toSet());
-        var after = new HashSet<>(request.technicianIds());
         if (!before.equals(after) || !visit.getCoordinatorTechnician().getId().equals(request.coordinatorTechnicianId())) {
             technicians.deleteAll(previous.stream().filter(member -> !after.contains(member.getId().getTechnicianId())).toList());
             technicians.saveAll(staff.stream().filter(member -> !before.contains(member.getId()))
@@ -169,7 +176,7 @@ public class VisitStaffingService {
         return new ResourceNotFoundException("Nie znaleziono zlecenia: " + orderId);
     }
 
-    private List<Technician> validateStaff(UUID orderId, VisitStaffingRequest request) {
+    private static Set<UUID> validateStaffIds(VisitStaffingRequest request) {
         var ids = new HashSet<>(request.technicianIds());
         if (ids.size() != request.technicianIds().size()) {
             throw new FieldValidationException(Map.of("technicianIds", List.of("Wykonawcy nie mogą się powtarzać.")));
@@ -177,11 +184,30 @@ public class VisitStaffingService {
         if (!ids.contains(request.coordinatorTechnicianId())) {
             throw new FieldValidationException(Map.of("coordinatorTechnicianId", List.of("Wybierz koordynatora z obsady.")));
         }
+        return ids;
+    }
+
+    private void lockStaff(List<UUID> eligibleIds, Set<UUID> requestedIds) {
+        var selectedIds = eligibleIds.stream().filter(requestedIds::contains).toList();
+        if (selectedIds.size() != requestedIds.size()) {
+            throw invalidStaff();
+        }
+        // Kolejność identyfikatorów z bazy jest taka sama jak podczas rezerwacji terminu.
+        for (var id : selectedIds) {
+            technicianProfiles.findForUpdateById(id).orElseThrow(VisitStaffingService::invalidStaff);
+        }
+    }
+
+    private List<Technician> validateStaff(UUID orderId, Set<UUID> ids) {
         var staff = orders.findEligibleTechnicians(orderId).stream().filter(t -> ids.contains(t.getId())).toList();
         if (staff.size() != ids.size()) {
-            throw new FieldValidationException(Map.of("technicianIds", List.of("Wykonawca nie ma dostępu do zlecenia.")));
+            throw invalidStaff();
         }
         return staff;
+    }
+
+    private static FieldValidationException invalidStaff() {
+        return new FieldValidationException(Map.of("technicianIds", List.of("Wykonawca nie ma dostępu do zlecenia.")));
     }
 
     private static Technician coordinator(List<Technician> staff, UUID id) {

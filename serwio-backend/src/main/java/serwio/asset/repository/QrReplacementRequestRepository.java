@@ -9,6 +9,8 @@ import serwio.asset.model.QrReplacementRequest;
 
 public interface QrReplacementRequestRepository extends JpaRepository<QrReplacementRequest, UUID> {
     Optional<QrReplacementRequest> findByServiceObjectIdAndClosedAtIsNull(UUID serviceObjectId);
+    Optional<QrReplacementRequest> findFirstByServiceObjectIdAndClosedAtIsNotNullOrderByRequestedAtDescIdAsc(
+            UUID serviceObjectId);
     List<QrReplacementRequest> findAllByServiceObjectIdInAndClosedAtIsNull(Collection<UUID> serviceObjectIds);
     List<QrReplacementRequest> findAllByServiceObjectIdOrderByRequestedAtDescIdAsc(UUID serviceObjectId);
 }

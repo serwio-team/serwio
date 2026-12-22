@@ -11,7 +11,8 @@ public record TechnicianServiceOrderResponse(
         String orderType, String description, String currentStatus, OffsetDateTime createdAt,
         Coordinator coordinator, boolean firstOrder, QrCodeStatusResponse qrCode,
         OrderQrLabelResponse qrLabel, boolean qrReplacementRequested, boolean replacementQrUnconfirmed,
-        QrReplacementRequestResponse qrReplacementRequest, boolean canReplaceQr) implements ServiceOrderDetailsResponse {
+        QrReplacementRequestResponse qrReplacementRequest, QrReplacementRequestResponse latestQrReplacementRequest,
+        boolean canReplaceQr) implements ServiceOrderDetailsResponse {
 
     public record Coordinator(UUID id, String displayName) {}
 }

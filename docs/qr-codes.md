@@ -100,6 +100,10 @@ W odpowiedzi `GET /api/service-orders` dla firmy serwisowej `qrUnconfirmed` ma w
 
 ## Historia i stan wymiany
 
+W szczegółach urządzenia właściciela i otwartego zlecenia serwisanta pole `latestQrReplacementRequest` zawiera otwartą prośbę lub, gdy takiej nie ma, ostatnią zamkniętą prośbę. Bez próśb oraz dla zamkniętego zlecenia serwisanta pole ma wartość `null`. Pole `qrReplacementRequest` nadal zawiera wyłącznie otwartą prośbę.
+
+Właściciel widzi informację o rozpatrzeniu prośby podczas najbliższej naprawy lub przeglądu technicznego. Zamknięcie prośby przy wymianie i potwierdzenie naklejenia to osobne zdarzenia. Aby powiązać realizację prośby z konkretną wymianą, porównaj `replacementPublicId` z identyfikatorem nowego kodu. Serwisant może wymienić kod również bez prośby.
+
 `GET /api/service-objects/{id}/qr-history` udostępnia tę samą historię firmie serwisowej powiązanej ze zleceniem urządzenia oraz serwisantowi, który ma aktualny lub historyczny dostęp do co najmniej jednego zlecenia urządzenia. Reguła widoczności zleceń serwisanta jest taka sama jak w odczycie skanu QR. Historia pozostaje dostępna również po dezaktywacji urządzenia dla użytkowników z odpowiednim dostępem do zlecenia. Brak uprawnień do urządzenia lub nieznane ID daje `404`, a niedozwolona rola `403`.
 
 `codes` zawiera kody od najnowszego wraz z ich stanem, powiązaniem z poprzednim kodem oraz datami i identyfikatorami osób, które wygenerowały, potwierdziły i unieważniły kod. Wymianę rozpoznaje się po `previousPublicId`, a potwierdzenie naklejenia po `confirmedAt`. `requests` zawiera prośby od najnowszej wraz z opisem, autorem, datą otwarcia, datą zamknięcia i identyfikatorem kodu użytego przy wymianie. Autorem zamknięcia jest osoba, która wygenerowała wskazany przez `replacementPublicId` kod. Nieznany autor ma wartość `null`. Starszy aktywny kod bez osobnego wpisu historii jest widoczny z zachowanym identyfikatorem i datą wygenerowania. Odczyt historii nie tworzy ani nie zmienia wpisów.

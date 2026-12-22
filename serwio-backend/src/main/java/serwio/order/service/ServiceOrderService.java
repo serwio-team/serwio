@@ -172,7 +172,8 @@ public class ServiceOrderService {
                 location.getName(), location.getAddressLine(), location.getCity(), location.getTimezone(),
                 order.getOrderType(), order.getDescription(), order.getCurrentStatus(), order.getCreatedAt(), coordinator,
                 isFirstOrder(order), qrCode, qrLabel, replacement.requested(), replacement.replacementUnconfirmed(),
-                replacement.openRequest(), canReplace);
+                replacement.openRequest(), openOrder ? qrReplacements.latestRequest(object.getId(), replacement) : null,
+                canReplace);
     }
 
     private OrderQrLabelResponse label(ServiceOrder order) {

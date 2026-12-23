@@ -1,5 +1,5 @@
 import { Loader2, UserCog, XCircle } from 'lucide-react';
-import { useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { ApiError, errorMessage } from '../api';
 import { isTemporaryReadError, useAllBranches, useCancelVisit, useOrderVisits, useSaveVisitStaffing, useVisitCandidates } from '../queries';
 import type { ServiceVisitResponse, VisitTechnicianResponse } from '../types';
@@ -66,6 +66,10 @@ function companyWaitingMessage(orderStatus: string, hasActiveVisit: boolean) {
   }
 }
 
+function isUpcoming(visit: ServiceVisitResponse) {
+  return visit.status === 'CONFIRMED' && visit.startsAt !== null && Date.parse(visit.startsAt) > Date.now();
+}
+
 export function OrderVisitsCard({ orderId, orderStatus, role }: { orderId: string; orderStatus: string; role: string }) {
   const owner = role === 'ASSET_OWNER';
   const company = role === 'SERVICE_COMPANY';
@@ -79,14 +83,23 @@ export function OrderVisitsCard({ orderId, orderStatus, role }: { orderId: strin
   const [current, ...history] = list;
   const stale = company && visits.isRefetchError && isTemporaryReadError(visits.error);
   const canManageVisit = company && !visits.isError;
+  const canEditStaffing = canManageVisit && current?.status === 'DRAFT' && staffing?.id === current.id;
+  const canConfirmCancellation = canManageVisit && current && toCancel?.id === current.id
+    && toCancel.status === current.status && toCancel.startsAt === current.startsAt && toCancel.endsAt === current.endsAt
+    && (current.status === 'DRAFT' || isUpcoming(current));
   const waiting = owner ? null : companyWaitingMessage(orderStatus,
     list.some(({ status }) => status !== 'COMPLETED' && status !== 'CANCELLED'));
   const proposal = current?.status === 'DRAFT' && current.currentProposal?.proposedBy === 'COORDINATOR'
     ? current.currentProposal
     : null;
 
+  useEffect(() => {
+    if (!canEditStaffing) setStaffing(null);
+    if (!canConfirmCancellation && !cancel.isPending) setToCancel(null);
+  }, [canEditStaffing, canConfirmCancellation, cancel.isPending]);
+
   function confirmCancel() {
-    if (!toCancel) return;
+    if (!toCancel || !canConfirmCancellation || cancel.isPending) return;
     cancel.mutate(toCancel.id, {
       onSuccess: () => toast.success('Anulowano wizytę. Przydzielony serwisant może utworzyć kolejną.'),
       onError: (e) => toast.error(e instanceof ApiError && e.status === 409
@@ -156,11 +169,10 @@ export function OrderVisitsCard({ orderId, orderStatus, role }: { orderId: strin
       {stale && <ErrorState message="Nie udało się odświeżyć wizyt. Wyświetlamy ostatnie dostępne dane."
         onRetry={() => void visits.refetch()} />}
       {body}
-      {canManageVisit && staffing?.id === current?.id && staffing && current.status === 'DRAFT' && (
+      {canEditStaffing && (
         <StaffingModal orderId={orderId} visit={current} onClose={() => setStaffing(null)} />
       )}
-      {toCancel && (cancel.isPending || (canManageVisit && toCancel.id === current?.id &&
-        (current.status === 'DRAFT' || current.status === 'CONFIRMED'))) && (
+      {toCancel && (cancel.isPending || canConfirmCancellation) && (
         <ConfirmDialog
           title="Anulować wizytę?"
           message={toCancel.status === 'CONFIRMED' && toCancel.startsAt && toCancel.endsAt && data
@@ -189,7 +201,7 @@ interface VisitItemProps {
 }
 
 function VisitItem({ visit, number, timeZone, owner, onEdit, onCancel, response }: VisitItemProps) {
-  const upcoming = visit.status === 'CONFIRMED' && visit.startsAt !== null && new Date(visit.startsAt) > new Date();
+  const upcoming = isUpcoming(visit);
   const staff = [...visit.technicians].sort((a, b) =>
     Number(b.id === visit.coordinatorTechnicianId) - Number(a.id === visit.coordinatorTechnicianId)
     || a.displayName.localeCompare(b.displayName, 'pl'));

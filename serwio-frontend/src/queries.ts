@@ -254,8 +254,27 @@ export function useSaveOrderAssignment(id: string) {
   });
 }
 
-export function useOrderVisits(id: string) {
-  return useQuery({ queryKey: queryKeys.orderVisits(id), queryFn: () => api.getOrderVisits(id) });
+export function useOrderVisits(id: string, companyOrderStatus?: string) {
+  const queryClient = useQueryClient();
+  return useQuery({
+    queryKey: queryKeys.orderVisits(id),
+    queryFn: async () => {
+      try {
+        return await api.getOrderVisits(id);
+      } catch (error) {
+        if (companyOrderStatus && error instanceof ApiError && [403, 404].includes(error.status)) {
+          void queryClient.invalidateQueries({ queryKey: queryKeys.serviceOrder(id) });
+        }
+        throw error;
+      }
+    },
+    refetchInterval: ({ state }) => {
+      if (!companyOrderStatus) return false;
+      if (state.error && !isTemporaryReadError(state.error)) return false;
+      const activeVisit = state.data?.visits.some(({ status }) => status !== 'COMPLETED' && status !== 'CANCELLED');
+      return COMPANY_VISIT_MONITORING_STATUSES.includes(companyOrderStatus) || activeVisit ? SCHEDULING_REFRESH_MS : false;
+    },
+  });
 }
 
 export function useVisitCandidates(id: string) {
@@ -320,19 +339,28 @@ export function useTechnicianServiceOrderList(userId: string) {
 }
 
 const SCHEDULING_REFRESH_MS = 15_000;
+const COMPANY_VISIT_MONITORING_STATUSES = [
+  'ASSIGNED', 'AWAITING_SCHEDULING', 'VISIT_CONFIRMED', 'IN_PROGRESS', 'REVISIT_REQUIRED',
+];
 
 export function isTemporaryReadError(error: unknown) {
   return error instanceof TypeError || (error instanceof ApiError && error.status >= 500);
 }
 
-export function useServiceOrder(id: string | undefined, technicianUserId?: string) {
+export function useServiceOrder(id: string | undefined, technicianUserId?: string, monitorCompanyVisit = false) {
   return useQuery<ServiceOrderResponse | TechnicianServiceOrderResponse>({
     queryKey: technicianUserId ? queryKeys.technicianOrder(technicianUserId, id ?? '') : queryKeys.serviceOrder(id ?? ''),
     queryFn: () => technicianUserId ? api.getTechnicianServiceOrder(id!) : api.getServiceOrder(id!),
     enabled: Boolean(id),
-    refetchInterval: ({ state }) => technicianUserId && state.data &&
-      (state.error ? isTemporaryReadError(state.error) : state.data.currentStatus === 'AWAITING_SCHEDULING')
-      ? SCHEDULING_REFRESH_MS : false,
+    refetchInterval: ({ state }) => {
+      if (!state.data) return false;
+      const { currentStatus } = state.data;
+      const shouldRefresh = technicianUserId
+        ? (state.error ? isTemporaryReadError(state.error) : currentStatus === 'AWAITING_SCHEDULING')
+        : monitorCompanyVisit && COMPANY_VISIT_MONITORING_STATUSES.includes(currentStatus)
+          && (!state.error || isTemporaryReadError(state.error));
+      return shouldRefresh ? SCHEDULING_REFRESH_MS : false;
+    },
   });
 }
 

@@ -1,7 +1,7 @@
 import { Loader2, UserCog, XCircle } from 'lucide-react';
 import { useState, type FormEvent, type ReactNode } from 'react';
 import { ApiError, errorMessage } from '../api';
-import { useAllBranches, useCancelVisit, useOrderVisits, useSaveVisitStaffing, useVisitCandidates } from '../queries';
+import { isTemporaryReadError, useAllBranches, useCancelVisit, useOrderVisits, useSaveVisitStaffing, useVisitCandidates } from '../queries';
 import type { ServiceVisitResponse, VisitTechnicianResponse } from '../types';
 import { ErrorState } from './DataState';
 import { SelectField } from './Field';
@@ -68,7 +68,8 @@ function companyWaitingMessage(orderStatus: string, hasActiveVisit: boolean) {
 
 export function OrderVisitsCard({ orderId, orderStatus, role }: { orderId: string; orderStatus: string; role: string }) {
   const owner = role === 'ASSET_OWNER';
-  const visits = useOrderVisits(orderId);
+  const company = role === 'SERVICE_COMPANY';
+  const visits = useOrderVisits(orderId, company ? orderStatus : undefined);
   const cancel = useCancelVisit(orderId);
   const toast = useToast();
   const [staffing, setStaffing] = useState<ServiceVisitResponse | null>(null);
@@ -76,6 +77,8 @@ export function OrderVisitsCard({ orderId, orderStatus, role }: { orderId: strin
   const data = visits.data;
   const list = data?.visits ?? [];
   const [current, ...history] = list;
+  const stale = company && visits.isRefetchError && isTemporaryReadError(visits.error);
+  const canManageVisit = company && !visits.isError;
   const waiting = owner ? null : companyWaitingMessage(orderStatus,
     list.some(({ status }) => status !== 'COMPLETED' && status !== 'CANCELLED'));
   const proposal = current?.status === 'DRAFT' && current.currentProposal?.proposedBy === 'COORDINATOR'
@@ -96,7 +99,7 @@ export function OrderVisitsCard({ orderId, orderStatus, role }: { orderId: strin
   let body;
   if (visits.isPending) {
     body = <span className="skeleton skeleton-line" />;
-  } else if (visits.isError) {
+  } else if (visits.isError && !stale) {
     body = <ErrorState message={errorMessage(visits.error)} onRetry={() => void visits.refetch()} />;
   } else if (!current) {
     body = (
@@ -115,8 +118,8 @@ export function OrderVisitsCard({ orderId, orderStatus, role }: { orderId: strin
           number={list.length}
           timeZone={data!.timezone}
           owner={owner}
-          onEdit={owner ? undefined : () => setStaffing(current)}
-          onCancel={owner ? undefined : () => setToCancel(current)}
+          onEdit={canManageVisit ? () => setStaffing(current) : undefined}
+          onCancel={canManageVisit ? () => setToCancel(current) : undefined}
           response={proposal && owner ? (
             <ProposalResponse
               key={proposal.id}
@@ -150,9 +153,14 @@ export function OrderVisitsCard({ orderId, orderStatus, role }: { orderId: strin
           Godziny w strefie lokalizacji: {data.timezone} ({offsetLabel(data.timezone)})
         </p>
       )}
+      {stale && <ErrorState message="Nie udało się odświeżyć wizyt. Wyświetlamy ostatnie dostępne dane."
+        onRetry={() => void visits.refetch()} />}
       {body}
-      {staffing && <StaffingModal orderId={orderId} visit={staffing} onClose={() => setStaffing(null)} />}
-      {toCancel && (
+      {canManageVisit && staffing?.id === current?.id && staffing && current.status === 'DRAFT' && (
+        <StaffingModal orderId={orderId} visit={current} onClose={() => setStaffing(null)} />
+      )}
+      {toCancel && (cancel.isPending || (canManageVisit && toCancel.id === current?.id &&
+        (current.status === 'DRAFT' || current.status === 'CONFIRMED'))) && (
         <ConfirmDialog
           title="Anulować wizytę?"
           message={toCancel.status === 'CONFIRMED' && toCancel.startsAt && toCancel.endsAt && data

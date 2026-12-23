@@ -29,7 +29,8 @@ export function ServiceOrderDetailsPage() {
   const { id } = useParams<{ id: string }>();
   const user = useOutletContext<UserAccountResponse>();
   const technician = user.role === 'TECHNICIAN';
-  const order = useServiceOrder(id, technician ? user.id : undefined);
+  const company = user.role === 'SERVICE_COMPANY';
+  const order = useServiceOrder(id, technician ? user.id : undefined, company);
   const data = order.data;
   const devicePanelLink = data && (
     <Link to={devicePanelPath(data.serviceObjectId)} className="btn btn-secondary btn-sm">Panel urządzenia</Link>
@@ -42,7 +43,7 @@ export function ServiceOrderDetailsPage() {
     </Link>
   );
 
-  if (order.isError && (!technician || !data || !isTemporaryReadError(order.error))) {
+  if (order.isError && ((!technician && !company) || !data || !isTemporaryReadError(order.error))) {
     const status = order.error instanceof ApiError ? order.error.status : 0;
     if (technician && status === 401) return null;
     return (

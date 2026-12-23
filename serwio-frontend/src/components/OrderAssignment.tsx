@@ -207,7 +207,9 @@ function AssignmentForm({ assignment, branches, technicians, onClose }: Assignme
       coordinatorTechnicianId: coordinator,
     }, {
       onSuccess: (saved) => {
-        toast.success(`Zapisano przydział. Status zlecenia: ${serviceOrderStatusLabel(saved.status)}.`);
+        toast.success(saved.status === 'ASSIGNED' || saved.status === 'REVISIT_REQUIRED'
+          ? 'Zapisano przydział. Przydzielony serwisant utworzy wizytę i zaproponuje termin właścicielowi.'
+          : `Zapisano przydział. Status zlecenia: ${serviceOrderStatusLabel(saved.status)}.`);
         onClose();
       },
       onError: (e) => {

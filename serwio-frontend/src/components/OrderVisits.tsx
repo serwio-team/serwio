@@ -56,6 +56,16 @@ function termDescription(visit: ServiceVisitResponse, timeZone: string, owner: b
   }
 }
 
+function companyWaitingMessage(orderStatus: string, hasActiveVisit: boolean) {
+  if (hasActiveVisit) return null;
+  switch (orderStatus) {
+    case 'NEW': return 'Przydziel zlecenie, aby serwisant mógł utworzyć wizytę.';
+    case 'ASSIGNED': return 'Oczekiwanie na utworzenie wizyty przez przydzielonego serwisanta.';
+    case 'REVISIT_REQUIRED': return 'Oczekiwanie na utworzenie kolejnej wizyty przez przydzielonego serwisanta.';
+    default: return null;
+  }
+}
+
 export function OrderVisitsCard({ orderId, orderStatus, role }: { orderId: string; orderStatus: string; role: string }) {
   const owner = role === 'ASSET_OWNER';
   const visits = useOrderVisits(orderId);
@@ -66,6 +76,8 @@ export function OrderVisitsCard({ orderId, orderStatus, role }: { orderId: strin
   const data = visits.data;
   const list = data?.visits ?? [];
   const [current, ...history] = list;
+  const waiting = owner ? null : companyWaitingMessage(orderStatus,
+    list.some(({ status }) => status !== 'COMPLETED' && status !== 'CANCELLED'));
   const proposal = current?.status === 'DRAFT' && current.currentProposal?.proposedBy === 'COORDINATOR'
     ? current.currentProposal
     : null;
@@ -91,13 +103,13 @@ export function OrderVisitsCard({ orderId, orderStatus, role }: { orderId: strin
       <p className="muted">
         {owner
           ? 'Gdy serwisant zaproponuje termin wizyty, odpowiesz na niego tutaj.'
-          : orderStatus === 'NEW' ? 'Najpierw przydziel zlecenie oddziałom lub serwisantom.'
-          : orderStatus === 'ASSIGNED' ? 'Wizytę może utworzyć przydzielony serwisant.' : 'Brak wizyt.'}
+          : waiting ?? 'Brak wizyt.'}
       </p>
     );
   } else {
     body = (
       <>
+        {waiting && <p className="muted">{waiting}</p>}
         <VisitItem
           visit={current}
           number={list.length}

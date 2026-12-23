@@ -2,10 +2,12 @@ import { CalendarClock, Loader2, RefreshCw } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { ApiError, errorMessage } from '../api';
 import { editableWeek, WEEKDAYS } from '../availability';
-import { useCurrentTechnician, useServiceVisits, useUpdateServiceVisit } from '../queries';
-import type { ServiceVisitResponse, ServiceVisitsResponse, VisitAction, VisitOutcome } from '../types';
+import { isTemporaryReadError, useCreateServiceVisit, useCurrentTechnician, useServiceVisits, useUpdateServiceVisit } from '../queries';
+import type { ServiceVisitResponse, ServiceVisitsResponse, VisitAction, VisitOutcome, VisitStaffingRequest } from '../types';
 import { EmptyState, ErrorState } from './DataState';
 import { SelectField } from './Field';
+import { useToast } from './Toast';
+import { VisitCreation } from './VisitCreation';
 import { VisitTimeForm } from './VisitTimeForm';
 
 const STATUS_LABELS: Record<ServiceVisitResponse['status'], string> = {
@@ -30,8 +32,47 @@ export function VisitScheduling({ orderId, userId, orderStatus, onRefreshOrder }
   const profile = useCurrentTechnician();
   const query = useServiceVisits(userId, orderId);
   const update = useUpdateServiceVisit(userId, orderId);
+  const create = useCreateServiceVisit(userId, orderId);
+  const [creating, setCreating] = useState(false);
+  const toast = useToast();
   const apiError = update.error instanceof ApiError ? update.error : undefined;
   const { data } = query;
+  const plannable = orderStatus === 'ASSIGNED' || orderStatus === 'REVISIT_REQUIRED';
+  const active = data?.visits.some(({ status }) => status !== 'COMPLETED' && status !== 'CANCELLED');
+  const canCreate = plannable && query.isSuccess && !active && profile.isSuccess;
+  const pending = update.isPending || create.isPending;
+
+  function createVisit(staff: VisitStaffingRequest) {
+    if (pending) return;
+    create.mutate(staff, {
+      onSuccess: () => {
+        setCreating(false);
+        toast.success('Utworzono wizytę. Zaproponuj właścicielowi termin.');
+      },
+      onError: (error) => {
+        if (error instanceof ApiError && error.status === 400) return;
+        setCreating(false);
+        if (error instanceof ApiError && error.status === 401) return;
+        if (error instanceof ApiError && error.code === 'INVALID_VISIT_STATE') {
+          toast.error('Nie można utworzyć wizyty. Sprawdź aktualny status zlecenia i listę wizyt.');
+          return;
+        }
+        toast.error(error instanceof ApiError && error.status < 500 ? errorMessage(error)
+          : 'Nie udało się potwierdzić utworzenia wizyty. Sprawdź listę wizyt przed ponowną próbą.');
+      },
+    });
+  }
+
+  function changeVisit(action: VisitAction) {
+    if (pending) return;
+    update.mutate(action, {
+      onSuccess: () => {
+        if (action.action === 'propose' || action.action === 'counter') {
+          toast.success('Wysłano propozycję terminu do właściciela.');
+        }
+      },
+    });
+  }
 
   return (
     <section className="visit-scheduling" aria-labelledby="visit-scheduling-title">
@@ -39,7 +80,7 @@ export function VisitScheduling({ orderId, userId, orderStatus, onRefreshOrder }
         <h2 id="visit-scheduling-title">Wizyty serwisowe</h2>
         {data && (
           <button type="button" className="btn btn-secondary btn-sm"
-            disabled={query.isFetching || update.isPending}
+            disabled={query.isFetching || pending}
             onClick={() => {
               update.reset();
               onRefreshOrder();
@@ -56,7 +97,10 @@ export function VisitScheduling({ orderId, userId, orderStatus, onRefreshOrder }
           {apiError?.code === 'STALE_PROPOSAL' && ' Sprawdź bieżącą propozycję.'}
         </p>
       )}
-      {query.isError ? (
+      {query.isRefetchError && isTemporaryReadError(query.error) && (
+        <ErrorState message="Nie udało się odświeżyć wizyt. Wyświetlamy ostatnie dostępne dane." onRetry={() => void query.refetch()} />
+      )}
+      {query.isError && (!data || !isTemporaryReadError(query.error)) ? (
         <div className="card">
           <ErrorState message={errorMessage(query.error)} onRetry={() => void query.refetch()} />
         </div>
@@ -68,25 +112,43 @@ export function VisitScheduling({ orderId, userId, orderStatus, onRefreshOrder }
         <div className="details-layout visit-layout">
           <WeeklyAvailability availability={data.availability} timezone={data.timezone} />
           <div className="visit-list">
-            {profile.isError && data.visits.some(({ status }) =>
-              status === 'DRAFT' || status === 'CONFIRMED' || status === 'IN_PROGRESS') && (
+            {profile.isPending && (plannable || active) && <p role="status">Sprawdzanie uprawnień…</p>}
+            {profile.isError && (plannable || active) && (
               <div className="card">
-                <ErrorState message="Nie udało się sprawdzić, czy jesteś koordynatorem wizyty."
+                <ErrorState message="Nie udało się sprawdzić uprawnień serwisanta."
                   onRetry={() => void profile.refetch()} />
               </div>
             )}
-            {data.visits.length === 0 && (
+            {canCreate && (
               <div className="card">
-                <EmptyState icon={CalendarClock} title="Brak wizyt"
-                  description="Wizyta pojawi się po zaplanowaniu obsady przez firmę serwisową." />
+                <EmptyState icon={CalendarClock} title={data.visits.length ? 'Kolejna wizyta' : 'Brak wizyt'}
+                  description="Utwórz wizytę, aby zaproponować właścicielowi termin."
+                  action={<button type="button" className="btn btn-primary" disabled={pending || query.isFetching}
+                    onClick={() => { create.reset(); update.reset(); setCreating(true); }}>
+                    {data.visits.length ? 'Utwórz kolejną wizytę' : 'Utwórz wizytę'}
+                  </button>} />
               </div>
+            )}
+            {creating && canCreate && (
+              <VisitCreation orderId={orderId} profile={profile.data} pending={create.isPending} error={create.error}
+                onClose={() => setCreating(false)}
+                onSubmit={createVisit} />
+            )}
+            {!plannable && !active && (
+              <p className="muted">
+                {orderStatus === 'NEW' ? 'Najpierw firma serwisowa musi przydzielić zlecenie.'
+                  : ['CLOSED', 'COMPLETED', 'CANCELLED'].includes(orderStatus)
+                    ? 'Zlecenie jest zakończone lub anulowane. Nie można utworzyć kolejnej wizyty.'
+                    : 'Nie można utworzyć wizyty na tym etapie zlecenia.'}
+              </p>
             )}
             {data.visits.map((visit) => (
               <VisitCard key={visit.id} visit={visit} timezone={data.timezone} orderStatus={orderStatus}
-                isCoordinator={profile.isSuccess && profile.data.id === visit.coordinatorTechnicianId}
-                pending={update.isPending}
+                isCoordinator={profile.isSuccess ? profile.data.id === visit.coordinatorTechnicianId : undefined}
+                availability={data.availability}
+                pending={pending}
                 fieldErrors={update.variables?.visitId === visit.id ? apiError?.fieldErrors ?? {} : {}}
-                onChange={update.reset} onAction={update.mutate} />
+                onChange={update.reset} onAction={changeVisit} />
             ))}
           </div>
         </div>
@@ -116,18 +178,20 @@ interface VisitCardProps {
   visit: ServiceVisitResponse;
   timezone: string;
   orderStatus: string;
-  isCoordinator: boolean;
+  isCoordinator: boolean | undefined;
+  availability: ServiceVisitsResponse['availability'];
   pending: boolean;
   fieldErrors: Record<string, string[]>;
   onChange: () => void;
   onAction: (action: VisitAction) => void;
 }
 
-function VisitCard({ visit, timezone, orderStatus, isCoordinator, pending, fieldErrors, onChange, onAction }: VisitCardProps) {
+function VisitCard({ visit, timezone, orderStatus, isCoordinator, availability, pending, fieldErrors, onChange, onAction }: VisitCardProps) {
   const proposal = visit.currentProposal;
   const isDraft = visit.status === 'DRAFT';
-  const canReply = isCoordinator && isDraft && proposal?.proposedBy === 'OWNER';
-  const canPropose = isCoordinator && isDraft && !proposal;
+  const negotiating = isDraft && orderStatus === 'AWAITING_SCHEDULING';
+  const canReply = isCoordinator && negotiating && proposal?.proposedBy === 'OWNER';
+  const canPropose = isCoordinator && negotiating && !proposal;
   const canStart = isCoordinator && visit.status === 'CONFIRMED' && orderStatus === 'VISIT_CONFIRMED';
   const canComplete = isCoordinator && visit.status === 'IN_PROGRESS' && orderStatus === 'IN_PROGRESS';
 
@@ -135,14 +199,16 @@ function VisitCard({ visit, timezone, orderStatus, isCoordinator, pending, field
     <section className="card details-card visit-card">
       <div className="visit-heading">
         <h3>Wizyta</h3>
-        <span className="badge badge-neutral">{STATUS_LABELS[visit.status]}</span>
+        <span className={`badge ${isDraft ? 'badge-warning' : visit.status === 'CONFIRMED' ? 'badge-success' : 'badge-neutral'}`}>
+          {STATUS_LABELS[visit.status]}
+        </span>
       </div>
       {proposal && (
         <div>
           <h4>Bieżąca {proposal.proposedBy === 'OWNER' ? 'propozycja właściciela' : 'propozycja koordynatora'}</h4>
           <VisitRange startsAt={proposal.startsAt} endsAt={proposal.endsAt} timezone={timezone} />
           {isDraft && proposal.proposedBy === 'COORDINATOR' && (
-            <p className="muted">Oczekuje na odpowiedź właściciela.</p>
+            <p className="muted" role="status">Oczekiwanie na odpowiedź właściciela.</p>
           )}
         </div>
       )}
@@ -158,6 +224,9 @@ function VisitCard({ visit, timezone, orderStatus, isCoordinator, pending, field
           <p>{OUTCOME_LABELS[visit.outcome]}</p>
         </div>
       )}
+      {visit.status === 'CONFIRMED' && orderStatus !== 'VISIT_CONFIRMED' && !pending && (
+        <p className="muted">Odśwież zlecenie, aby sprawdzić, czy można rozpocząć wizytę.</p>
+      )}
       {canStart && (
         <div className="visit-actions">
           <button type="button" className="btn btn-primary" disabled={pending}
@@ -170,7 +239,9 @@ function VisitCard({ visit, timezone, orderStatus, isCoordinator, pending, field
         <VisitCompletionForm pending={pending} errors={fieldErrors.outcome} onChange={onChange}
           onSubmit={(outcome) => onAction({ action: 'complete', visitId: visit.id, outcome })} />
       )}
-      {isDraft && !proposal && !canPropose && <p className="muted">Oczekuje na propozycję koordynatora.</p>}
+      {isDraft && !negotiating && !pending && <p className="muted">Odśwież zlecenie, aby sprawdzić możliwość uzgodnienia terminu.</p>}
+      {negotiating && isCoordinator === false && <p className="muted">Termin może uzgodnić tylko koordynator wizyty.</p>}
+      {visit.status === 'CONFIRMED' && isCoordinator === false && <p className="muted">Wizytę może rozpocząć tylko jej koordynator.</p>}
       {canReply && (
         <div className="visit-actions">
           <button type="button" className="btn btn-primary" disabled={pending}
@@ -184,7 +255,7 @@ function VisitCard({ visit, timezone, orderStatus, isCoordinator, pending, field
         </div>
       )}
       {(canPropose || canReply) && (
-        <VisitTimeForm key={proposal?.id ?? 'new'} timezone={timezone} counter={canReply}
+        <VisitTimeForm key={proposal?.id ?? 'new'} timezone={timezone} counter={Boolean(canReply)} availability={availability}
           pending={pending} fieldErrors={fieldErrors} onChange={onChange}
           onSubmit={(time) => onAction(proposal
             ? { action: 'counter', visitId: visit.id, proposalId: proposal.id, time }

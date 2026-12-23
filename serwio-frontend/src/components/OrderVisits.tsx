@@ -1,7 +1,7 @@
-import { CalendarPlus, Loader2, UserCog, XCircle } from 'lucide-react';
-import { useState, type FormEvent, type ReactNode } from 'react';
+import { Loader2, UserCog, XCircle } from 'lucide-react';
+import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { ApiError, errorMessage } from '../api';
-import { useAllBranches, useCancelVisit, useOrderVisits, useSaveVisitStaffing, useVisitCandidates } from '../queries';
+import { isTemporaryReadError, useAllBranches, useCancelVisit, useOrderVisits, useSaveVisitStaffing, useVisitCandidates } from '../queries';
 import type { ServiceVisitResponse, VisitTechnicianResponse } from '../types';
 import { ErrorState } from './DataState';
 import { SelectField } from './Field';
@@ -9,9 +9,6 @@ import { ConfirmDialog, Modal } from './Modal';
 import { useToast } from './Toast';
 import { ProposalResponse } from './VisitProposal';
 import { formatMoment, formatRange, offsetLabel } from '../visitTime';
-
-const PLANNABLE_ORDER_STATUSES = ['ASSIGNED', 'REVISIT_REQUIRED'];
-const OPEN_VISIT_STATUSES = ['DRAFT', 'CONFIRMED', 'IN_PROGRESS'];
 
 const VISIT_STATUS: Record<string, { label: string; tone: string }> = {
   DRAFT: { label: 'Uzgadnianie terminu', tone: 'warning' },
@@ -59,26 +56,52 @@ function termDescription(visit: ServiceVisitResponse, timeZone: string, owner: b
   }
 }
 
+function companyWaitingMessage(orderStatus: string, hasActiveVisit: boolean) {
+  if (hasActiveVisit) return null;
+  switch (orderStatus) {
+    case 'NEW': return 'Przydziel zlecenie, aby serwisant mógł utworzyć wizytę.';
+    case 'ASSIGNED': return 'Oczekiwanie na utworzenie wizyty przez przydzielonego serwisanta.';
+    case 'REVISIT_REQUIRED': return 'Oczekiwanie na utworzenie kolejnej wizyty przez przydzielonego serwisanta.';
+    default: return null;
+  }
+}
+
+function isUpcoming(visit: ServiceVisitResponse) {
+  return visit.status === 'CONFIRMED' && visit.startsAt !== null && Date.parse(visit.startsAt) > Date.now();
+}
+
 export function OrderVisitsCard({ orderId, orderStatus, role }: { orderId: string; orderStatus: string; role: string }) {
   const owner = role === 'ASSET_OWNER';
-  const visits = useOrderVisits(orderId);
+  const company = role === 'SERVICE_COMPANY';
+  const visits = useOrderVisits(orderId, company ? orderStatus : undefined);
   const cancel = useCancelVisit(orderId);
   const toast = useToast();
-  const [staffing, setStaffing] = useState<{ visit?: ServiceVisitResponse } | null>(null);
+  const [staffing, setStaffing] = useState<ServiceVisitResponse | null>(null);
   const [toCancel, setToCancel] = useState<ServiceVisitResponse | null>(null);
   const data = visits.data;
   const list = data?.visits ?? [];
   const [current, ...history] = list;
-  const hasOpenVisit = list.some((v) => OPEN_VISIT_STATUSES.includes(v.status));
-  const canPlan = !owner && Boolean(data) && PLANNABLE_ORDER_STATUSES.includes(orderStatus) && !hasOpenVisit;
+  const stale = company && visits.isRefetchError && isTemporaryReadError(visits.error);
+  const canManageVisit = company && !visits.isError;
+  const canEditStaffing = canManageVisit && current?.status === 'DRAFT' && staffing?.id === current.id;
+  const canConfirmCancellation = canManageVisit && current && toCancel?.id === current.id
+    && toCancel.status === current.status && toCancel.startsAt === current.startsAt && toCancel.endsAt === current.endsAt
+    && (current.status === 'DRAFT' || isUpcoming(current));
+  const waiting = owner ? null : companyWaitingMessage(orderStatus,
+    list.some(({ status }) => status !== 'COMPLETED' && status !== 'CANCELLED'));
   const proposal = current?.status === 'DRAFT' && current.currentProposal?.proposedBy === 'COORDINATOR'
     ? current.currentProposal
     : null;
 
+  useEffect(() => {
+    if (!canEditStaffing) setStaffing(null);
+    if (!canConfirmCancellation && !cancel.isPending) setToCancel(null);
+  }, [canEditStaffing, canConfirmCancellation, cancel.isPending]);
+
   function confirmCancel() {
-    if (!toCancel) return;
+    if (!toCancel || !canConfirmCancellation || cancel.isPending) return;
     cancel.mutate(toCancel.id, {
-      onSuccess: () => toast.success('Anulowano wizytę. Możesz zaplanować nową.'),
+      onSuccess: () => toast.success('Anulowano wizytę. Przydzielony serwisant może utworzyć kolejną.'),
       onError: (e) => toast.error(e instanceof ApiError && e.status === 409
         ? `${e.message} Wyświetlono aktualne dane.`
         : errorMessage(e)),
@@ -89,26 +112,27 @@ export function OrderVisitsCard({ orderId, orderStatus, role }: { orderId: strin
   let body;
   if (visits.isPending) {
     body = <span className="skeleton skeleton-line" />;
-  } else if (visits.isError) {
+  } else if (visits.isError && !stale) {
     body = <ErrorState message={errorMessage(visits.error)} onRetry={() => void visits.refetch()} />;
   } else if (!current) {
     body = (
       <p className="muted">
         {owner
-          ? 'Firma serwisowa nie zaplanowała jeszcze wizyty. Gdy koordynator zaproponuje termin, odpowiesz na niego tutaj.'
-          : orderStatus === 'NEW' ? 'Najpierw przydziel zlecenie oddziałom lub serwisantom.' : 'Nie zaplanowano jeszcze wizyty.'}
+          ? 'Gdy serwisant zaproponuje termin wizyty, odpowiesz na niego tutaj.'
+          : waiting ?? 'Brak wizyt.'}
       </p>
     );
   } else {
     body = (
       <>
+        {waiting && <p className="muted">{waiting}</p>}
         <VisitItem
           visit={current}
           number={list.length}
           timeZone={data!.timezone}
           owner={owner}
-          onEdit={owner ? undefined : () => setStaffing({ visit: current })}
-          onCancel={owner ? undefined : () => setToCancel(current)}
+          onEdit={canManageVisit ? () => setStaffing(current) : undefined}
+          onCancel={canManageVisit ? () => setToCancel(current) : undefined}
           response={proposal && owner ? (
             <ProposalResponse
               key={proposal.id}
@@ -136,25 +160,24 @@ export function OrderVisitsCard({ orderId, orderStatus, role }: { orderId: strin
     <section className="card details-card assignment-card">
       <header className="assignment-header">
         <h2 className="details-heading">Wizyty</h2>
-        {canPlan && (
-          <button type="button" className="btn btn-primary btn-sm" onClick={() => setStaffing({})}>
-            <CalendarPlus size={14} aria-hidden /> {list.length > 0 ? 'Zaplanuj kolejną wizytę' : 'Zaplanuj wizytę'}
-          </button>
-        )}
       </header>
       {data && (
         <p className="field-hint visit-zone">
           Godziny w strefie lokalizacji: {data.timezone} ({offsetLabel(data.timezone)})
         </p>
       )}
+      {stale && <ErrorState message="Nie udało się odświeżyć wizyt. Wyświetlamy ostatnie dostępne dane."
+        onRetry={() => void visits.refetch()} />}
       {body}
-      {staffing && <StaffingModal orderId={orderId} visit={staffing.visit} onClose={() => setStaffing(null)} />}
-      {toCancel && (
+      {canEditStaffing && (
+        <StaffingModal orderId={orderId} visit={current} onClose={() => setStaffing(null)} />
+      )}
+      {toCancel && (cancel.isPending || canConfirmCancellation) && (
         <ConfirmDialog
           title="Anulować wizytę?"
           message={toCancel.status === 'CONFIRMED' && toCancel.startsAt && toCancel.endsAt && data
-            ? <>Termin <strong>{formatRange(toCancel.startsAt, toCancel.endsAt, data.timezone)}</strong> zostanie zwolniony. Potem zaplanujesz nową wizytę z inną obsadą lub terminem.</>
-            : <>Uzgadnianie terminu zostanie przerwane. Potem zaplanujesz nową wizytę.</>}
+            ? <>Termin <strong>{formatRange(toCancel.startsAt, toCancel.endsAt, data.timezone)}</strong> zostanie zwolniony.</>
+            : 'Uzgadnianie terminu zostanie przerwane.'}
           confirmLabel="Anuluj wizytę"
           pendingLabel="Anulowanie…"
           cancelLabel="Wróć"
@@ -178,7 +201,7 @@ interface VisitItemProps {
 }
 
 function VisitItem({ visit, number, timeZone, owner, onEdit, onCancel, response }: VisitItemProps) {
-  const upcoming = visit.status === 'CONFIRMED' && visit.startsAt !== null && new Date(visit.startsAt) > new Date();
+  const upcoming = isUpcoming(visit);
   const staff = [...visit.technicians].sort((a, b) =>
     Number(b.id === visit.coordinatorTechnicianId) - Number(a.id === visit.coordinatorTechnicianId)
     || a.displayName.localeCompare(b.displayName, 'pl'));
@@ -223,7 +246,7 @@ function VisitItem({ visit, number, timeZone, owner, onEdit, onCancel, response 
         </div>
       )}
       {onEdit && upcoming && (
-        <p className="field-hint">Obsada i termin są zablokowane. Aby je zmienić, anuluj wizytę i zaplanuj nową.</p>
+        <p className="field-hint">Po anulowaniu wizyty przydzielony serwisant może utworzyć nową z inną obsadą lub terminem.</p>
       )}
       {onEdit && visit.status === 'CONFIRMED' && !upcoming && (
         <p className="field-hint">Termin już się rozpoczął, więc wizyty nie można anulować.</p>
@@ -232,7 +255,7 @@ function VisitItem({ visit, number, timeZone, owner, onEdit, onCancel, response 
   );
 }
 
-function StaffingModal({ orderId, visit, onClose }: { orderId: string; visit?: ServiceVisitResponse; onClose: () => void }) {
+function StaffingModal({ orderId, visit, onClose }: { orderId: string; visit: ServiceVisitResponse; onClose: () => void }) {
   const candidates = useVisitCandidates(orderId);
 
   let body;
@@ -250,7 +273,7 @@ function StaffingModal({ orderId, visit, onClose }: { orderId: string; visit?: S
 
   return (
     <Modal
-      title={visit ? 'Obsada wizyty' : 'Zaplanuj wizytę'}
+      title="Obsada wizyty"
       description="Wybierz wykonawców spośród uprawnionych serwisantów i wskaż koordynatora. Koordynator zaproponuje termin."
       onClose={onClose}
     >
@@ -261,21 +284,21 @@ function StaffingModal({ orderId, visit, onClose }: { orderId: string; visit?: S
 
 interface StaffingFormProps {
   orderId: string;
-  visit?: ServiceVisitResponse;
+  visit: ServiceVisitResponse;
   candidates: VisitTechnicianResponse[];
   onClose: () => void;
 }
 
 function StaffingForm({ orderId, visit, candidates, onClose }: StaffingFormProps) {
   const branches = useAllBranches();
-  const [selected, setSelected] = useState(() => new Set(visit?.technicians.map((t) => t.id) ?? []));
-  const [coordinatorId, setCoordinatorId] = useState(visit?.coordinatorTechnicianId ?? '');
+  const [selected, setSelected] = useState(() => new Set(visit.technicians.map((t) => t.id)));
+  const [coordinatorId, setCoordinatorId] = useState(visit.coordinatorTechnicianId);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string[]>>({});
   const save = useSaveVisitStaffing(orderId);
   const toast = useToast();
 
   const eligible = new Set(candidates.map((c) => c.id));
-  const people = [...candidates, ...(visit?.technicians.filter((t) => !eligible.has(t.id)) ?? [])]
+  const people = [...candidates, ...visit.technicians.filter((t) => !eligible.has(t.id))]
     .sort((a, b) => a.displayName.localeCompare(b.displayName, 'pl'));
   const chosen = people.filter((p) => selected.has(p.id) && eligible.has(p.id));
   const blocked = people.filter((p) => selected.has(p.id) && !eligible.has(p.id));
@@ -304,9 +327,9 @@ function StaffingForm({ orderId, visit, candidates, onClose }: StaffingFormProps
       return;
     }
     setFieldErrors({});
-    save.mutate({ visitId: visit?.id, data: { technicianIds: [...selected], coordinatorTechnicianId: coordinator } }, {
+    save.mutate({ visitId: visit.id, data: { technicianIds: [...selected], coordinatorTechnicianId: coordinator } }, {
       onSuccess: () => {
-        toast.success(visit ? 'Zapisano obsadę wizyty.' : 'Zaplanowano wizytę. Koordynator zaproponuje termin.');
+        toast.success('Zapisano obsadę wizyty.');
         onClose();
       },
       onError: (e) => {
@@ -327,7 +350,7 @@ function StaffingForm({ orderId, visit, candidates, onClose }: StaffingFormProps
     <form onSubmit={submit} noValidate>
       <div className="modal-body">
         {showAlert && <div className="inline-alert inline-alert-error" role="alert">{errorMessage(save.error)}</div>}
-        {visit?.currentProposal && (
+        {visit.currentProposal && (
           <div className="inline-alert inline-alert-info">
             Zmiana obsady lub koordynatora wycofa bieżącą propozycję terminu.
           </div>
@@ -386,7 +409,7 @@ function StaffingForm({ orderId, visit, candidates, onClose }: StaffingFormProps
         <button type="button" className="btn btn-secondary" onClick={onClose} disabled={save.isPending}>Anuluj</button>
         <button type="submit" className="btn btn-primary" disabled={save.isPending || people.length === 0}>
           {save.isPending && <Loader2 size={14} className="spin" aria-hidden />}
-          {save.isPending ? 'Zapisywanie…' : visit ? 'Zapisz obsadę' : 'Zaplanuj wizytę'}
+          {save.isPending ? 'Zapisywanie…' : 'Zapisz obsadę'}
         </button>
       </footer>
     </form>

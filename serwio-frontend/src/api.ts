@@ -267,10 +267,10 @@ export const api = {
     mutate<OrderAssignmentResponse>('PUT', `/api/service-orders/${encodeURIComponent(id)}/assignment`, data),
   getOrderVisits: (id: string) =>
     get<ServiceVisitsResponse>(visitPath(id)),
-  getVisitCandidates: (id: string) =>
-    get<VisitTechnicianResponse[]>(`/api/service-orders/${encodeURIComponent(id)}/visits/candidates`),
+  getVisitCandidates: (id: string, fetcher = request) =>
+    get<VisitTechnicianResponse[]>(`${visitPath(id)}/candidates`, fetcher),
   createVisit: (id: string, data: VisitStaffingRequest) =>
-    mutate<ServiceVisitResponse>('POST', `/api/service-orders/${encodeURIComponent(id)}/visits`, data),
+    mutate<ServiceVisitResponse>('POST', visitPath(id), data, { fetcher: fetch }),
   updateVisitStaffing: (id: string, visitId: string, data: VisitStaffingRequest) =>
     mutate<ServiceVisitResponse>(
       'PUT',

@@ -12,7 +12,7 @@ import { ServiceWorkReport } from '../components/ServiceWorkReport';
 import { ServiceOrderStatusBadge } from '../components/StatusBadge';
 import { TechnicianOrderQrCard } from '../components/TechnicianOrderQrCard';
 import { VisitScheduling } from '../components/VisitScheduling';
-import { useServiceOrder } from '../queries';
+import { isTemporaryReadError, useServiceOrder } from '../queries';
 import { devicePanelPath } from '../routes';
 import type { ServiceOrderResponse, TechnicianServiceOrderResponse, UserAccountResponse } from '../types';
 
@@ -29,7 +29,8 @@ export function ServiceOrderDetailsPage() {
   const { id } = useParams<{ id: string }>();
   const user = useOutletContext<UserAccountResponse>();
   const technician = user.role === 'TECHNICIAN';
-  const order = useServiceOrder(id, technician ? user.id : undefined);
+  const company = user.role === 'SERVICE_COMPANY';
+  const order = useServiceOrder(id, technician ? user.id : undefined, company);
   const data = order.data;
   const devicePanelLink = data && (
     <Link to={devicePanelPath(data.serviceObjectId)} className="btn btn-secondary btn-sm">Panel urządzenia</Link>
@@ -42,7 +43,7 @@ export function ServiceOrderDetailsPage() {
     </Link>
   );
 
-  if (order.isError) {
+  if (order.isError && ((!technician && !company) || !data || !isTemporaryReadError(order.error))) {
     const status = order.error instanceof ApiError ? order.error.status : 0;
     if (technician && status === 401) return null;
     return (
@@ -64,6 +65,9 @@ export function ServiceOrderDetailsPage() {
   return (
     <>
       {backLink}
+      {order.isRefetchError && (
+        <ErrorState message="Nie udało się odświeżyć zlecenia. Wyświetlamy ostatnie dostępne dane." onRetry={() => void order.refetch()} />
+      )}
       <header className="page-header">
         <div>
           {data ? (
@@ -84,7 +88,7 @@ export function ServiceOrderDetailsPage() {
           : <OrderQrCard order={data} role={user.role} actions={devicePanelLink} />
       )}
       {data && technician && (
-        <Fragment key={data.id}>
+        <Fragment key={`visits-${data.id}`}>
           <VisitScheduling orderId={data.id} userId={user.id}
             orderStatus={data.currentStatus} onRefreshOrder={() => void order.refetch()} />
           <ServiceWorkReport orderId={data.id} userId={user.id} orderStatus={data.currentStatus}
